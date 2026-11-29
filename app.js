@@ -1,10 +1,10 @@
 // BSDP Bujangan — aplikasi HP (PWA) yang tersambung ke spreadsheet lewat Google Apps Script.
-import { html, render, useState, useEffect, useRef, useCallback, useMemo } from '../vendor/preact-htm.js';
-import qrcode from '../vendor/qrcode.mjs';
+import { html, render, useState, useEffect, useRef, useCallback, useMemo } from './preact-htm.js';
+import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const CFG = window.BSDP_CONFIG || {};
 
 // ---------------- Penyimpanan lokal ----------------
