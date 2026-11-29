@@ -8,6 +8,14 @@ const CODES = ['H', 'T', 'TH', 'I', 'S', 'C', 'DL', 'D'];
 const PIN = '482913';
 const PIMPINAN = { nrp: '99990001', nama: 'Mayor Czi Komandan (demo)' };
 const KOMPI_LIST = ['Ki A', 'Ki B', 'Ki C'];
+const SEMUA = 'Semua kompi';
+// Titik apel contoh (demo): baris pertama = titik utama
+const TITIK = [
+  { nama: 'Lapangan Batalyon', lat: DEMO_TITIK.lat, lon: DEMO_TITIK.lon, radius: null, ket: '' },
+  { nama: 'Aula Batalyon', lat: DEMO_TITIK.lat - 0.0021, lon: DEMO_TITIK.lon + 0.0012, radius: 40, ket: 'apel malam / hujan' },
+  { nama: 'Lapangan Ki A', lat: DEMO_TITIK.lat + 0.0016, lon: DEMO_TITIK.lon - 0.0009, radius: null, ket: '' },
+];
+const TAKTIF = { [SEMUA]: { Pagi: 'Lapangan Batalyon', Siang: '', Malam: 'Aula Batalyon', oleh: 'Mayor Czi Komandan (demo)' }, 'Ki A': { Pagi: 'Lapangan Ki A', Siang: '', Malam: '', oleh: 'Lettu Czi Andika Pratama' } };
 const STAF = [
   { nrp: '99990002', nama: 'Lettu Czi Andika Pratama', peran: 'DANKI', kompi: 'Ki A', status: 'AKTIF' },
   { nrp: '99990003', nama: 'Kapten Czi Bima Saputro', peran: 'DANKI', kompi: 'Ki B', status: 'MENUNGGU AKTIVASI' },
@@ -146,6 +154,15 @@ const penekanan = { tanggal: n0.dmy, hari: '', apel: apel0.k > 0 ? APEL[apel0.k 
 const ok = (data) => ({ ok: true, data });
 const err = (error) => ({ ok: false, error });
 const byNrp = (nrp) => ANGGOTA.find((a) => a.nrp === nrp);
+const titikBy = (nama) => TITIK.find((t) => t.nama.toLowerCase() === String(nama || '').trim().toLowerCase()) || null;
+function titikUntuk(kompi, k) {
+  const a = APEL[k];
+  let t = null, sumber = '';
+  if (kompi && TAKTIF[kompi] && (t = titikBy(TAKTIF[kompi][a]))) sumber = 'kompi';
+  else if (TAKTIF[SEMUA] && (t = titikBy(TAKTIF[SEMUA][a]))) sumber = 'semua';
+  else { t = TITIK[0] || { nama: st.titikNama, lat: st.lat, lon: st.lon, radius: null }; sumber = 'utama'; }
+  return { nama: t.nama, lat: t.lat, lon: t.lon, radius: t.radius || st.radius, sumber };
+}
 const pub = () => ({ titikNama: st.titikNama, titikSiap: st.lat != null, radius: st.radius, jadwal: Object.fromEntries(APEL.map((a) => [a, hm(st.jadwal[a])])), buka: st.buka, tutup: st.tutup, toleransi: st.toleransi, batasDefault: hm(st.batasDefault), kategoriIzin: st.kategoriIzin });
 
 const tok = (nrp) => `demo-${nrp}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}${'x'.repeat(30)}`;
@@ -186,13 +203,21 @@ export function demoApi(action, b) {
   if (!u) return err('SESI_HABIS');
   const pim = u.peran === 'PIMPINAN' || u.peran === 'DANKI';
   const admin = u.peran === 'PIMPINAN';
-  if (['ringkasan', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'izinList', 'buatKodeStaf', 'cabutAkses'].includes(action) && !pim) return err('Fitur ini khusus pimpinan.');
-  if (['setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'buatKodeStaf', 'cabutAkses'].includes(action) && !admin) return err('Fitur ini hanya untuk pimpinan semua kompi.');
+  if (['ringkasan', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'izinList', 'buatKodeStaf', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !pim) return err('Fitur ini khusus pimpinan.');
+  if (['setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'buatKodeStaf', 'cabutAkses', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !admin) return err('Fitur ini hanya untuk pimpinan semua kompi.');
   const boleh = (k) => admin || (u.peran === 'DANKI' && k === u.kompi);
   const kompiOf = (nrp) => (byNrp(nrp) || {}).kompi || '';
   const scope = u.peran === 'DANKI' ? u.kompi : String(b.kompi || '');
   const lihat = (k) => boleh(k) && (!scope || k === scope);
   const bukan = () => err('Personel ini bukan dari kompi Anda.');
+  const titikInfo = () => {
+    const kl = admin ? KOMPI_LIST : [u.kompi];
+    const pick = (k) => ({ Pagi: '', Siang: '', Malam: '', oleh: '', ...(TAKTIF[k] || {}) });
+    const aktif = { [SEMUA]: pick(SEMUA) };
+    const berlaku = {};
+    kl.forEach((k) => { aktif[k] = pick(k); berlaku[k] = Object.fromEntries(APEL.map((a, i) => { const t = titikUntuk(k, i); return [a, { nama: t.nama, sumber: t.sumber }]; })); });
+    return { titik: TITIK.map((t, i) => ({ ...t, radiusBerlaku: t.radius || st.radius, utama: i === 0, lokasi: maps(t.lat, t.lon) })), aktif, berlaku, kompiList: kl, semua: SEMUA, radiusDefault: st.radius, radiusAsrama: st.radiusAsrama, jadwal: pub().jadwal, bisaUbahSemua: admin, bisaKelolaTitik: admin };
+  };
   const ap = apelNow(n);
 
   switch (action) {
@@ -207,6 +232,7 @@ export function demoApi(action, b) {
         catatan: APEL.map((a, k) => ({ apel: a, kode: g ? g[n.day - 1][k] : '' })),
         keberadaan: open ? { row: open.kbRow, keluar: open.keluar, jenis: open.jenis, tujuan: open.tujuan, batas: open.batas, status: kbStatus(open) } : null,
         penekanan,
+        titikApel: (() => { const t = titikUntuk(u.kompi, ap.k); return { nama: t.nama, radius: t.radius, lokasi: maps(t.lat, t.lon) }; })(),
         izin: izin.filter((r) => r.nrp === u.nrp && (r.status === 'MENUNGGU' || (r.status === 'DISETUJUI' && r.sampai.slice(0, 10) >= n.ymd))).slice(-3).reverse().map(izinOut),
       });
     }
@@ -214,15 +240,17 @@ export function demoApi(action, b) {
       const g = grid[u.nrp];
       if (!g) return err('Nama Anda tidak ditemukan di tab Absensi. Hubungi Danton.');
       const lat = +b.lat, lon = +b.lon, acc = Math.round(+b.akurasi);
-      const jarak = dist(lat, lon, st.lat, st.lon);
+      const t = titikUntuk(u.kompi, ap.k);
+      // demo: posisi simulasi dianggap berada di titik apel yang berlaku
+      const jarak = b.simulasi ? 8 + Math.round(Math.random() * 30) : dist(lat, lon, t.lat, t.lon);
       const ex = g[n.day - 1][ap.k];
       if (ex) return err(`Anda sudah tercatat untuk apel ${ap.nama.toLowerCase()}: ${ex}.`);
       if (acc > st.akurasiMaks) return err(`Sinyal GPS kurang akurat (±${acc} m). Pindah ke area terbuka lalu coba lagi.`);
-      if (jarak > st.radius) return err(`Anda berada di luar area apel (${jarak} m dari ${st.titikNama}, batas ${st.radius} m). Mendekatlah ke titik apel lalu coba lagi.`);
+      if (jarak > t.radius) return err(`Anda berada di luar area apel (${jarak} m dari ${t.nama}, batas ${t.radius} m). Apel ${ap.nama.toLowerCase()} kompi Anda di ${t.nama}.`);
       const status = !ap.paksa && n.minutes > ap.jam + st.toleransi ? 'T' : 'H';
       g[n.day - 1][ap.k] = status;
-      logs.push({ logRow: logSeq++, waktu: `${n.ymd} ${n.hm}:00`, nrp: u.nrp, nama: u.nama, apel: ap.nama, status, jarak, akurasi: acc, lokasi: maps(lat, lon), verifikasi: 'MENUNGGU' });
-      return ok({ apel: ap.nama, status, statusTeks: status === 'H' ? 'Hadir' : 'Terlambat', jarak, waktu: n.hm });
+      logs.push({ logRow: logSeq++, waktu: `${n.ymd} ${n.hm}:00`, nrp: u.nrp, nama: u.nama, apel: ap.nama, status, jarak, akurasi: acc, lokasi: maps(lat, lon), verifikasi: 'MENUNGGU', titik: t.nama });
+      return ok({ apel: ap.nama, status, statusTeks: status === 'H' ? 'Hadir' : 'Terlambat', jarak, waktu: n.hm, titik: t.nama });
     }
     case 'keluar': {
       if (!u.bio) return err('Nama Anda tidak ditemukan di Biodata. Hubungi Danton.');
@@ -347,6 +375,40 @@ export function demoApi(action, b) {
       return ok({ nrp: m.nrp, nama: m.nama, kode, berlakuHingga: `${pad(until.getDate())}/${pad(until.getMonth() + 1)}/${until.getFullYear()} ${pad(until.getHours())}:${pad(until.getMinutes())}`, link: `${base}#aktivasi?nrp=${m.nrp}&kode=${kode}` });
     }
     case 'setelan': return ok({ setelan: { ...st }, bulanAbsensi: n.ym });
+    case 'titikInfo': return ok(titikInfo());
+    case 'pilihTitik': {
+      const apel = String(b.apel || ''), untuk = String(b.untuk || '');
+      if (!APEL.includes(apel)) return err('Pilih apel pagi, siang, atau malam.');
+      if (untuk === SEMUA) { if (!admin) return err('Titik untuk semua kompi hanya diatur pimpinan semua kompi.'); }
+      else if (!boleh(untuk)) return err('Anda hanya bisa mengatur titik untuk kompi Anda.');
+      if (b.titik && !titikBy(b.titik)) return err(`Titik "${b.titik}" tidak ada di daftar.`);
+      TAKTIF[untuk] = { ...(TAKTIF[untuk] || {}), [apel]: b.titik ? titikBy(b.titik).nama : '', oleh: u.nama };
+      return ok(titikInfo());
+    }
+    case 'simpanTitik': {
+      const nama = String(b.nama || '').trim().slice(0, 40);
+      if (nama.length < 2) return err('Tulis nama titik (mis. Lapangan Batalyon, Aula).');
+      if (!(Math.abs(+b.lat) <= 90 && Math.abs(+b.lon) <= 180)) return err('Nilai lintang tidak valid.');
+      const lama = b.namaLama ? titikBy(b.namaLama) : null;
+      const dupe = titikBy(nama);
+      if (dupe && dupe !== lama) return err(`Nama titik "${nama}" sudah dipakai.`);
+      const t = lama || {};
+      if (lama && lama.nama !== nama) Object.values(TAKTIF).forEach((r) => APEL.forEach((a) => { if (r[a] === lama.nama) r[a] = nama; }));
+      Object.assign(t, { nama, lat: +b.lat, lon: +b.lon, radius: b.radius ? Math.round(+b.radius) : null, ket: String(b.ket || '') });
+      if (!lama) TITIK.push(t);
+      return ok(titikInfo());
+    }
+    case 'hapusTitik': {
+      const t = titikBy(b.nama); if (!t) return err('Titik tidak ditemukan.');
+      TITIK.splice(TITIK.indexOf(t), 1);
+      Object.values(TAKTIF).forEach((r) => APEL.forEach((a) => { if (r[a] === t.nama) r[a] = ''; }));
+      return ok(titikInfo());
+    }
+    case 'utamakanTitik': {
+      const t = titikBy(b.nama); if (!t) return err('Titik tidak ditemukan.');
+      TITIK.splice(TITIK.indexOf(t), 1); TITIK.unshift(t);
+      return ok(titikInfo());
+    }
     case 'setTitik': {
       // Demo: titik tetap di lokasi contoh supaya alur absen tetap bisa dicoba.
       if (b.nama) st.titikNama = String(b.nama).slice(0, 60);

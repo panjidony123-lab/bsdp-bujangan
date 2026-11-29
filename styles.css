@@ -191,3 +191,8 @@ textarea.input { resize: vertical; min-height: 84px; }
 .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--neutral-bg); border-radius: 11px; padding: 3px; margin-bottom: 12px; }
 .seg-tabs button { border: 0; background: transparent; border-radius: 9px; padding: 9px; font-weight: 650; color: var(--text-2); cursor: pointer; }
 .seg-tabs button.on { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+
+/* Titik apel */
+.titik-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: center; }
+.titik-row .titik-val { font-weight: 650; }
+.titik-row select.input { min-height: 42px; padding: 8px 10px; }

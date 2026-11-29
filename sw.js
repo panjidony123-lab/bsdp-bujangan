@@ -1,6 +1,6 @@
 // Service worker: simpan kerangka aplikasi agar cepat dibuka & tetap tampil saat sinyal lemah.
 // Permintaan ke Apps Script (data) TIDAK pernah disimpan.
-const VERSION = 'bsdp-v1.2.1';
+const VERSION = 'bsdp-v1.3.0';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest', 'app.js', 'icons.js', 'demo.js', 'preact-htm.js', 'qrcode.mjs', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

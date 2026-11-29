@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const CFG = window.BSDP_CONFIG || {};
 
 // ---------------- Penyimpanan lokal ----------------
@@ -266,7 +266,7 @@ function Beranda({ me, reloadMe }) {
           <div class="mt-lg">
             ${ap && !recNow
               ? html`<button class="btn primary hero block" onClick=${absen} disabled=${!!busy}>${busy === 'absen' ? html`<${Spinner} /> Mengambil lokasi…` : html`<${Icon} n="locate" s=${24} /> Absen sekarang`}</button>
-                <p class="small muted center mt">Mulai ${ap.jam} · terlambat setelah ${ap.terlambatSetelah} · ditutup ${ap.tutup}<br />Lokasi diambil sekali saat tombol ditekan untuk memastikan Anda di ${d.setelan.titikNama} (radius ${d.setelan.radius} m).</p>
+                <p class="small muted center mt">Mulai ${ap.jam} · terlambat setelah ${ap.terlambatSetelah} · ditutup ${ap.tutup}<br />Lokasi diambil sekali saat tombol ditekan untuk memastikan Anda di <b>${d.titikApel ? d.titikApel.nama : d.setelan.titikNama}</b> (radius ${d.titikApel ? d.titikApel.radius : d.setelan.radius} m).</p>
                 <button class="btn ghost block" onClick=${() => setIzinOpen(true)}><${Icon} n="izin" /> Tidak bisa hadir? Ajukan izin</button>`
               : ap && recNow
               ? html`<${Alert} t=${recNow === 'H' ? 'good' : recNow === 'T' ? 'warn' : 'info'}>Apel ${ap.nama.toLowerCase()}: tercatat <b>${KODE_ARTI[recNow] || recNow}</b>.<//>`
@@ -310,7 +310,7 @@ function Beranda({ me, reloadMe }) {
     ${hasil ? html`<${Modal} title="Absensi tercatat" onClose=${() => setHasil(null)}>
         <div class="result"><div class=${'big ' + hasil.status}><${Icon} n=${hasil.status === 'H' ? 'check' : 'timer'} s=${44} /></div>
           <h1>${hasil.statusTeks}</h1>
-          <p class="muted">Apel ${hasil.apel.toLowerCase()} · pukul ${hasil.waktu} · ${hasil.jarak} m dari titik apel</p>
+          <p class="muted">Apel ${hasil.apel.toLowerCase()} · pukul ${hasil.waktu} · ${hasil.jarak} m dari ${hasil.titik || 'titik apel'}</p>
           ${hasil.simulasi ? html`<p class="small muted">(mode demo: posisi simulasi)</p>` : null}
           <${Alert}>Menunggu verifikasi Danton.<//>
           <button class="btn primary block mt" onClick=${() => setHasil(null)}>Selesai</button></div>
@@ -666,6 +666,101 @@ function IzinPimpinan({ semua, kompi, setKompi }) {
     ${modal}`;
 }
 
+// ---------------- Titik apel (banyak titik, dipilih per apel) ----------------
+// Tempel koordinat dari Google Maps: "-0.891234, 131.312345" (juga menerima tautan maps ?q=lat,lon)
+function parseKoordinat(t) {
+  const m = String(t || '').match(/(-?\d{1,2}(?:[.,]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.,]\d+)?)/);
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.')), lon = Number(m[2].replace(',', '.'));
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+}
+
+function TitikForm({ awal, radiusDefault, onClose, onSaved }) {
+  const [f, setF] = useState({ nama: awal ? awal.nama : '', koordinat: awal ? `${awal.lat}, ${awal.lon}` : '', radius: awal && awal.radius ? String(awal.radius) : '', ket: awal ? awal.ket || '' : '' });
+  const [busy, setBusy] = useState(null);
+  const [err, setErr] = useState(null);
+  const k = parseKoordinat(f.koordinat);
+  const gps = async () => {
+    setErr(null); setBusy('gps');
+    try {
+      const p = await getPosition();
+      if (p.akurasi > 50) throw new Error(`Akurasi GPS ±${p.akurasi} m terlalu rendah (target ≤ 50 m). Coba di area terbuka.`);
+      setF({ ...f, koordinat: `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}` });
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(null); }
+  };
+  const simpan = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    if (!k) return setErr('Koordinat belum benar. Tempel dari Google Maps, contoh: -0.891234, 131.312345');
+    setBusy('simpan');
+    try { onSaved(await api('simpanTitik', { nama: f.nama.trim(), lat: k.lat, lon: k.lon, radius: f.radius.trim(), ket: f.ket.trim(), namaLama: awal ? awal.nama : '' })); }
+    catch (ex) { setErr(ex.message); }
+    finally { setBusy(null); }
+  };
+  return html`<${Modal} title=${awal ? 'Ubah titik — ' + awal.nama : 'Tambah titik apel'} onClose=${onClose}>
+    <form class="stack" onSubmit=${simpan}>
+      ${err ? html`<${Alert} t="crit">${err}<//>` : null}
+      <label class="field"><span>Nama titik</span><input class="input" value=${f.nama} onInput=${(e) => setF({ ...f, nama: e.target.value })} maxlength="40" placeholder="mis. Lapangan Batalyon, Aula, Lapangan Ki A" required /></label>
+      <label class="field"><span>Koordinat (lintang, bujur)</span><input class="input mono" value=${f.koordinat} onInput=${(e) => setF({ ...f, koordinat: e.target.value })} placeholder="-0.891234, 131.312345" required /></label>
+      <div class="hint">Google Maps → klik kanan tepat di titik apel → klik angka koordinat paling atas (tersalin) → tempel di sini.${k ? html` <a href=${`https://maps.google.com/?q=${k.lat},${k.lon}`} target="_blank" rel="noopener">Cek di peta</a>` : ''}</div>
+      <button type="button" class="btn sm" disabled=${busy === 'gps'} onClick=${gps}>${busy === 'gps' ? html`<${Spinner} />` : html`<${Icon} n="locate" s=${16} />`} Isi dari lokasi saya sekarang (berdiri di titiknya)</button>
+      <label class="field"><span>Radius (meter, opsional)</span><input class="input" type="number" min="10" max="2000" value=${f.radius} onInput=${(e) => setF({ ...f, radius: e.target.value })} placeholder=${'kosong = ' + radiusDefault + ' m'} /></label>
+      <label class="field"><span>Keterangan (opsional)</span><input class="input" value=${f.ket} onInput=${(e) => setF({ ...f, ket: e.target.value })} maxlength="80" placeholder="mis. untuk apel malam saat hujan" /></label>
+      <button class="btn primary block" type="submit" disabled=${!!busy}>${busy === 'simpan' ? html`<${Spinner} />` : html`<${Icon} n="pin" />`} Simpan titik</button>
+    </form>
+  <//>`;
+}
+
+function TitikApel({ semua }) {
+  const d = useData('titikInfo');
+  const [info, setInfo] = useState(null);
+  const [form, setForm] = useState(null); // null | 'baru' | titik
+  const [busy, setBusy] = useState(null);
+  useEffect(() => { if (d.data) setInfo(d.data); }, [d.data]);
+  if (!info) return d.error ? html`<${Alert} t="crit">${d.error.message}<//>` : html`<div class="card"><div class="card-b"><div class="skeleton"></div></div></div>`;
+  const pilih = async (untuk, apel, titik) => {
+    setBusy(untuk + apel);
+    try { setInfo(await api('pilihTitik', { untuk, apel, titik })); toast(`Apel ${apel.toLowerCase()} ${untuk === info.semua ? 'semua kompi' : untuk}: ${titik || (untuk === info.semua ? 'titik utama' : 'ikut semua kompi')}`); }
+    catch (e) { toast(e.message, 'err'); }
+    finally { setBusy(null); }
+  };
+  const aksi = async (action, t, pesan) => {
+    if (action === 'hapusTitik' && !(await ask(`Hapus titik "${t.nama}"? Apel yang memakai titik ini kembali ke pilihan semua kompi / titik utama.`, 'Ya, hapus', true))) return;
+    try { setInfo(await api(action, { nama: t.nama })); toast(pesan); } catch (e) { toast(e.message, 'err'); }
+  };
+  const nama = info.titik.map((t) => t.nama);
+  const utama = info.titik[0];
+  const Sel = ({ untuk, apel, value, kosong }) => html`<select class="input" aria-label=${'Titik apel ' + apel.toLowerCase() + ' ' + untuk} disabled=${busy === untuk + apel} value=${value} onChange=${(e) => pilih(untuk, apel, e.target.value)}>
+    <option value="">${kosong}</option>${nama.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}</select>`;
+  const semuaRow = info.aktif[info.semua] || {};
+  return html`
+    ${!info.titik.length ? html`<${Alert} t="warn">Belum ada titik apel. ${semua ? 'Tambahkan dulu di bawah.' : 'Minta pimpinan menambahkan titik.'}<//>` : null}
+    <div class="card mt"><div class="card-h"><span class="label">Titik untuk semua kompi</span>${semuaRow.oleh ? html`<span class="small muted">diubah ${semuaRow.oleh}</span>` : null}</div>
+      <div class="card-b stack">
+        ${APEL3.map((a) => html`<div key=${a} class="titik-row"><div><b>${a}</b><div class="cell-sub">${info.jadwal[a] || ''}</div></div>
+          ${semua ? html`<${Sel} untuk=${info.semua} apel=${a} value=${semuaRow[a] || ''} kosong=${'Titik utama' + (utama ? ' (' + utama.nama + ')' : '')} />` : html`<div class="titik-val">${semuaRow[a] || (utama ? utama.nama + ' (utama)' : '–')}</div>`}</div>`)}
+        <div class="hint">${semua ? 'Berlaku untuk semua kompi, kecuali kompi yang diganti oleh Danki-nya di bawah. Pilihan tetap berlaku sampai diganti.' : 'Diatur oleh pimpinan semua kompi. Anda bisa mengganti khusus untuk kompi Anda di bawah.'}</div>
+      </div></div>
+    ${info.kompiList.map((k) => {
+      const row = info.aktif[k] || {}, ber = info.berlaku[k] || {};
+      return html`<div class="card" key=${k}><div class="card-h"><span class="label">Khusus ${k}</span>${row.oleh ? html`<span class="small muted">diubah ${row.oleh}</span>` : null}</div>
+        <div class="card-b stack">
+          ${APEL3.map((a) => html`<div key=${a} class="titik-row"><div><b>${a}</b><div class="cell-sub">berlaku: ${ber[a] ? ber[a].nama : '–'}</div></div>
+            <${Sel} untuk=${k} apel=${a} value=${row[a] || ''} kosong="Ikut semua kompi" /></div>`)}
+        </div></div>`;
+    })}
+    <div class="card"><div class="card-h"><span class="label">Daftar titik (${info.titik.length})</span>${semua ? html`<button class="btn sm primary" onClick=${() => setForm('baru')}><${Icon} n="pin" s=${16} /> Tambah titik</button>` : null}</div>
+      ${info.titik.length ? html`<ul class="list">${info.titik.map((t) => html`<li key=${t.nama}>
+        <div class="row between"><span class="cell-main">${t.nama}</span>${t.utama ? html`<span class="badge dark">Utama</span>` : null}</div>
+        <div class="cell-sub">Radius ${t.radiusBerlaku} m${t.radius ? '' : ' (bawaan)'} · <a href=${t.lokasi} target="_blank" rel="noopener">lihat di peta</a>${t.ket ? ' · ' + t.ket : ''}</div>
+        ${semua ? html`<div class="row mt"><button class="btn sm" onClick=${() => setForm(t)}>Ubah</button>${!t.utama ? html`<button class="btn sm" onClick=${() => aksi('utamakanTitik', t, t.nama + ' jadi titik utama')}>Jadikan utama</button>` : null}<button class="btn sm danger" onClick=${() => aksi('hapusTitik', t, 'Titik dihapus')}>Hapus</button></div>` : null}
+      </li>`)}</ul>` : html`<div class="empty">Belum ada titik.</div>`}
+      <div class="card-b hint">Titik <b>utama</b> dipakai bila apel belum dipilih titiknya, dan sebagai pusat area asrama (${info.radiusAsrama} m) untuk lapor kembali.</div>
+    </div>
+    ${form ? html`<${TitikForm} awal=${form === 'baru' ? null : form} radiusDefault=${info.radiusDefault} onClose=${() => setForm(null)} onSaved=${(r) => { setInfo(r); setForm(null); toast('Titik tersimpan'); }} />` : null}`;
+}
+
 // ---------------- Pimpinan ----------------
 const SC = { hadir: '#0ca30c', terlambat: '#fab219', ket: '#2a78d6', th: '#d03b3b', belum: '#d6d4cb' };
 function Seg({ a }) {
@@ -680,10 +775,10 @@ function Pimpinan({ me }) {
   const [tab, setTab] = useState('ringkasan');
   const [kompi, setKompi] = useState('');
   const semua = me.peran === 'PIMPINAN';
-  const tabs = [['ringkasan', 'Ringkasan'], ['izin', 'Izin'], ['akun', 'Akun'], ...(semua ? [['setelan', 'Pengaturan']] : [])];
+  const tabs = [['ringkasan', 'Ringkasan'], ['izin', 'Izin'], ['titik', 'Titik'], ['akun', 'Akun'], ...(semua ? [['setelan', 'Pengaturan']] : [])];
   return html`${!semua ? html`<div class="scope-band"><${Icon} n="shield" s=${16} /> Pimpinan kompi <b>${me.kompi}</b> · hanya data kompi ini</div>` : null}
     <div class="tabs">${tabs.map(([k, l]) => html`<button key=${k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}</button>`)}</div>
-    ${tab === 'ringkasan' ? html`<${Ringkasan} semua=${semua} kompi=${kompi} setKompi=${setKompi} />` : tab === 'izin' ? html`<${IzinPimpinan} semua=${semua} kompi=${kompi} setKompi=${setKompi} />` : tab === 'akun' ? html`<${Akun} semua=${semua} />` : html`<${Setelan} />`}`;
+    ${tab === 'ringkasan' ? html`<${Ringkasan} semua=${semua} kompi=${kompi} setKompi=${setKompi} />` : tab === 'izin' ? html`<${IzinPimpinan} semua=${semua} kompi=${kompi} setKompi=${setKompi} />` : tab === 'titik' ? html`<${TitikApel} semua=${semua} />` : tab === 'akun' ? html`<${Akun} semua=${semua} />` : html`<${Setelan} />`}`;
 }
 
 // Pilihan kompi untuk pimpinan semua kompi
@@ -761,7 +856,7 @@ function Ringkasan({ semua, kompi, setKompi }) {
     <div class="card"><div class="card-h"><span class="label">Perlu verifikasi (${s.verifikasi.length})</span>${s.verifikasi.length > 1 ? html`<button class="btn sm" onClick=${semuaSah}><${Icon} n="checks" s=${16} /> Sahkan semua</button>` : null}</div>
       ${s.verifikasi.length ? html`<ul class="list">${s.verifikasi.map((v) => html`<li key=${v.logRow}>
         <div class="row between"><span class="cell-main">${v.nama} ${semua && !kompi ? html`<${KompiTag} k=${v.kompi} />` : null}</span><${Code} k=${v.status} /></div>
-        <div class="cell-sub">Apel ${v.apel.toLowerCase()} · ${v.waktu.slice(11, 16)} · ${v.jarak} m · GPS ±${v.akurasi} m · <a href=${v.lokasi} target="_blank" rel="noopener">lihat lokasi</a></div>
+        <div class="cell-sub">Apel ${v.apel.toLowerCase()} · ${v.waktu.slice(11, 16)} · ${v.jarak} m${v.titik ? ' dari ' + v.titik : ''} · GPS ±${v.akurasi} m · <a href=${v.lokasi} target="_blank" rel="noopener">lihat lokasi</a></div>
         <div class="row mt"><button class="btn sm primary" disabled=${busyRow === v.logRow} onClick=${() => verif(v, 'TERVERIFIKASI')}><${Icon} n="check" s=${16} /> Sah</button><button class="btn sm danger" disabled=${busyRow === v.logRow} onClick=${() => { setAlasan(''); setTolak(v); }}><${Icon} n="x" s=${16} /> Tolak</button></div>
       </li>`)}</ul>` : html`<div class="empty">Tidak ada yang menunggu verifikasi.</div>`}
     </div>
@@ -951,12 +1046,7 @@ function Setelan() {
   const F = (k, label, type = 'number') => html`<label class="field"><span>${label}</span><input class="input" type=${type} value=${f[k]} onInput=${set(k)} /></label>`;
   return html`
     <div class="card"><div class="card-h"><span class="label">Titik apel</span>${s.lat != null ? html`<span class="badge good">Sudah diatur</span>` : html`<span class="badge crit">Belum diatur</span>`}</div>
-      <div class="card-b stack">
-        ${s.lat != null ? html`<div class="small">${s.titikNama} · <a href=${'https://maps.google.com/?q=' + s.lat + ',' + s.lon} target="_blank" rel="noopener">lihat di peta</a></div>` : null}
-        <label class="field"><span>Nama titik</span><input class="input" value=${nama} onInput=${(e) => setNama(e.target.value)} maxlength="60" /></label>
-        <button class="btn primary block" disabled=${busy === 'titik'} onClick=${titik}>${busy === 'titik' ? html`<${Spinner} /> Mengambil lokasi…` : html`<${Icon} n="locate" /> Gunakan lokasi saya sebagai titik apel`}</button>
-        <div class="small muted">Berdiri di tengah lapangan apel. Akurasi GPS harus ≤ 50 m.</div>
-      </div></div>
+      <div class="card-b small">${s.lat != null ? html`Titik utama: <b>${s.titikNama}</b> · <a href=${'https://maps.google.com/?q=' + s.lat + ',' + s.lon} target="_blank" rel="noopener">lihat di peta</a>. ` : ''}Daftar titik dan pilihan titik per apel diatur di tab <b>Titik</b>.</div></div>
     <div class="card"><div class="card-h"><span class="label">Alamat aplikasi</span>${s.appUrl ? html`<span class="badge good">Sudah diatur</span>` : html`<span class="badge crit">Belum diatur</span>`}</div>
       <div class="card-b stack">
         <div class="small">${s.appUrl ? html`Tautan & QR aktivasi memakai <b style=${{ wordBreak: 'break-all' }}>${s.appUrl}</b>` : 'Tautan & QR aktivasi belum bisa dibuat sampai alamat aplikasi diatur.'}</div>
