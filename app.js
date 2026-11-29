@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const CFG = window.BSDP_CONFIG || {};
 
 // ---------------- Penyimpanan lokal ----------------
@@ -433,7 +433,9 @@ function Riwayat() {
 
 // ---------------- Izin ----------------
 const ZONA_SINGKAT = { 'Asia/Jakarta': 'WIB', 'Asia/Pontianak': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' };
-const IZIN_TANPA_KELUAR = ['Izin dalam perjalanan', 'Izin terjebak hujan'];
+// Jenis izin yang biasanya tidak keluar asrama (centang "keluar asrama" mati bawaan) dan kode Absensinya.
+const tanpaKeluar = (k) => /dinas dalam|dalam perjalanan|terjebak hujan/i.test(k || '');
+const kodeIzin = (k) => (/\bcuti\b/i.test(k || '') ? 'C' : 'I');
 const APEL3 = ['Pagi', 'Siang', 'Malam'];
 const STATUS_IZIN = { MENUNGGU: ['warn', 'Menunggu'], DISETUJUI: ['good', 'Disetujui'], DITOLAK: ['crit', 'Ditolak'], DIBATALKAN: ['', 'Dibatalkan'] };
 const izinBadge = (st) => { const [c, l] = STATUS_IZIN[st] || ['', st || '–']; return html`<span class=${'badge ' + c}>${l}</span>`; };
@@ -564,7 +566,7 @@ function Kamera({ info, onDone, onClose }) {
 function IzinForm({ me, onClose, onDone }) {
   const d = me;
   const kats = (d.setelan && d.setelan.kategoriIzin) || [];
-  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 24), [d.hariIni]);
+  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 39), [d.hariIni]);
   const defMulai = d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`;
   const sudahDiLuar = !!d.keberadaan;
   // Batas kembali bawaan = jam apel berikutnya setelah rentang izin.
@@ -582,8 +584,8 @@ function IzinForm({ me, onClose, onDone }) {
   const idx = (v) => { const s = slots.find((x) => x.v === v); return s ? s.i : -1; };
   const iM = idx(f.mulai);
   const opsiMulai = slots.filter((s) => s.i < 24);
-  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + 45);
-  const pilihKat = (k) => setF({ ...f, kategori: k, keluar: !IZIN_TANPA_KELUAR.includes(k) });
+  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + (kodeIzin(f.kategori) === 'C' ? 90 : 45));
+  const pilihKat = (k) => setF({ ...f, kategori: k, keluar: !tanpaKeluar(k) });
   const setMulai = (v) => { const s = idx(f.sampai) < idx(v) ? v : f.sampai; setF({ ...f, mulai: v, sampai: s, ...batasDari(s) }); };
   const setSampai = (v) => setF({ ...f, sampai: v, ...batasDari(v) });
   const kirim = async (e) => {
@@ -613,7 +615,7 @@ function IzinForm({ me, onClose, onDone }) {
         <label class="field"><span>Mulai apel</span><select class="input" value=${f.mulai} onChange=${(e) => setMulai(e.target.value)}>${opsiMulai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
         <label class="field"><span>Sampai apel</span><select class="input" value=${f.sampai} onChange=${(e) => setSampai(e.target.value)}>${opsiSampai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
       </div>
-      <div class="hint">${idx(f.sampai) - iM + 1} apel akan tercatat <b>I</b> setelah disetujui.</div>
+      <div class="hint">${idx(f.sampai) - iM + 1} apel akan tercatat <b>${kodeIzin(f.kategori)}</b> setelah disetujui.${tanpaKeluar(f.kategori) && !f.keluar ? ' Tetap di satuan, tidak perlu lapor keluar.' : ''}</div>
       ${sudahDiLuar
         ? html`<${Alert}>Anda sudah tercatat di luar asrama (${d.keberadaan.jenis}). Tetap tekan <b>Lapor kembali</b> saat tiba di asrama.<//>`
         : html`<label class="check-row"><input type="checkbox" checked=${f.keluar} onChange=${(e) => setF({ ...f, keluar: e.target.checked })} /> Saya keluar asrama untuk izin ini</label>
@@ -1123,7 +1125,7 @@ function Setelan() {
 // Pangkat & korps TNI AD untuk saran isian (boleh diketik bebas)
 const PANGKAT = ['Prada', 'Pratu', 'Praka', 'Kopda', 'Koptu', 'Kopka', 'Serda', 'Sertu', 'Serka', 'Serma', 'Pelda', 'Peltu', 'Letda', 'Lettu', 'Kapten', 'Mayor', 'Letkol', 'Kolonel', 'Brigjen', 'Mayjen', 'Letjen', 'Jenderal'];
 const KORPS = ['Inf', 'Kav', 'Arm', 'Arh', 'Czi', 'Chb', 'Cpl', 'Cpm', 'Cba', 'Ckm', 'Cku', 'Ctp', 'Caj', 'Chk', 'Cpn'];
-// "Kapten Czi Dony Panji" → { pangkat: 'Kapten', korps: 'Czi', nama: 'Dony Panji' }
+// "Kapten Czi Budi Santoso" → { pangkat: 'Kapten', korps: 'Czi', nama: 'Budi Santoso' }
 function pecahNama(s) {
   const w = String(s || '').trim().split(/\s+/).filter(Boolean);
   const cari = (list, x) => list.find((p) => p.toLowerCase() === String(x || '').toLowerCase());

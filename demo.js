@@ -39,7 +39,7 @@ const st = {
   appUrl: '', titikNama: 'Lapangan Apel Batalyon', lat: DEMO_TITIK.lat, lon: DEMO_TITIK.lon,
   radius: 100, radiusAsrama: 300, akurasiMaks: 100, jadwal: { Pagi: 420, Siang: 780, Malam: 1140 },
   buka: 30, tutup: 90, toleransi: 10, batasDefault: 1290,
-  kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ke Aimas ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja'],
+  kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Naik dinas dalam', 'Persiapan naik dinas dalam', 'Istirahat dinas dalam', 'Cuti', 'Izin luar biasa'],
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -76,13 +76,14 @@ function izinBaru(m, kategori, keterangan, mulai, sampai, status, extra = {}) {
 }
 function terapkan(r) {
   let n = 0;
+  const kode = /\bcuti\b/i.test(r.kategori || '') ? 'C' : 'I';
   slotsBetween(parseSlot(r.mulai), parseSlot(r.sampai)).forEach((sl) => {
     if (sl.ymd.slice(0, 7) !== now().ym) return;
     const g = grid[r.nrp]; if (!g) return;
     const cur = g[+sl.ymd.slice(8) - 1][sl.k];
-    if (!cur || cur === 'TH') { g[+sl.ymd.slice(8) - 1][sl.k] = 'I'; n++; }
+    if (!cur || cur === 'TH') { g[+sl.ymd.slice(8) - 1][sl.k] = kode; n++; }
   });
-  return `${n} apel diisi I`;
+  return `${n} apel diisi ${kode}`;
 }
 function fotoContoh(r) {
   const c = document.createElement('canvas'); c.width = 960; c.height = 720;
@@ -138,7 +139,7 @@ const kbStatus = (k) => {
 // contoh pengajuan izin
 {
   const slotNow = `${n0.ymd} ${apel0.nama}`;
-  izinBaru(byNrpInit('31190520'), 'Izin ke Aimas ambil paket', 'Ambil paket kiriman orang tua di agen ekspedisi Aimas, kembali sebelum apel malam.', slotNow, slotNow, 'MENUNGGU');
+  izinBaru(byNrpInit('31190520'), 'Izin ambil paket', 'Ambil paket kiriman orang tua di agen ekspedisi, kembali sebelum apel malam.', slotNow, slotNow, 'MENUNGGU');
   izinBaru(byNrpInit('31170622'), 'Izin berobat', 'Kontrol gigi di RSUD, antrean nomor 23.', slotNow, `${addDays(n0.ymd, 1)} Pagi`, 'MENUNGGU', { jarak: '5120' });
   const c = izinBaru(byNrpInit('31180233'), 'Izin acara keluarga', 'Pernikahan kakak di Klasaman.', `${n0.ymd} Pagi`, `${n0.ymd} Pagi`, 'DISETUJUI', { oleh: 'Letda Inf Arief Wicaksono' });
   c.diterapkan = terapkan(c);
