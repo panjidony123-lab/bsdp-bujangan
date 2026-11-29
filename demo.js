@@ -175,6 +175,9 @@ function user(token) {
   const b = byNrp(m[1]);
   return { nrp: b.nrp, nama: b.nama, peran: 'ANGGOTA', kompi: b.kompi, bio: b };
 }
+// Data diri akun di luar Biodata (pimpinan): diisi sendiri dari Profil
+const DIRI = {};
+const diriOf = (u) => (u.bio ? null : DIRI[u.nrp] || { pangkat: '', korps: '', jabatan: '', nama: u.nama });
 function izinOut(r) { const { foto, ...rest } = r; return { ...rest, adaFoto: true }; }
 function checkPin(pin) {
   if (!/^\d{6}$/.test(pin || '')) return 'PIN harus 6 digit angka.';
@@ -192,7 +195,7 @@ export function demoApi(action, b) {
   if (action === 'aktivasi') {
     const nrp = String(b.nrp || '').trim();
     const sf = STAF.find((x) => x.nrp === nrp && x.status !== 'DICABUT');
-    if (!(byNrp(nrp) || sf) || String(b.kode || '').replace(/[^A-Za-z0-9]/g, '').length !== 8) return err('NRP atau kode aktivasi salah, atau kodenya sudah kedaluwarsa. Minta kode baru ke Danton.');
+    if (!(byNrp(nrp) || sf) || String(b.kode || '').replace(/[^A-Za-z0-9]/g, '').length !== 8) return err('NRP atau kode aktivasi salah, atau kodenya sudah kedaluwarsa. Minta kode baru ke pimpinan.');
     const e = checkPin(b.pin); if (e) return err(e);
     akun[nrp] = 'AKTIF';
     if (sf) sf.status = 'AKTIF';
@@ -226,7 +229,7 @@ export function demoApi(action, b) {
       const g = grid[u.nrp];
       const open = kb.find((k) => k.nrp === u.nrp && !k.kembali);
       return ok({
-        nama: u.nama, nrp: u.nrp, peran: u.peran, kompi: u.kompi, bio: u.bio ? { ...u.bio, peleton: u.bio.kompi } : null, setelan: pub(), hariIni: n.ymd, jam: n.hm, zona: ZONA, bulanCocok: true, bisaAbsen: !!g,
+        nama: u.nama, nrp: u.nrp, peran: u.peran, kompi: u.kompi, bio: u.bio ? { ...u.bio, peleton: u.bio.kompi } : null, dataDiri: diriOf(u), setelan: pub(), hariIni: n.ymd, jam: n.hm, zona: ZONA, bulanCocok: true, bisaAbsen: !!g,
         apelSekarang: { nama: ap.nama, jam: hm(ap.jam), tutup: hm(Math.min(1439, ap.jam + st.tutup)), terlambatSetelah: hm(ap.jam + st.toleransi) },
         apelBerikut: null,
         catatan: APEL.map((a, k) => ({ apel: a, kode: g ? g[n.day - 1][k] : '' })),
@@ -238,7 +241,7 @@ export function demoApi(action, b) {
     }
     case 'absen': {
       const g = grid[u.nrp];
-      if (!g) return err('Nama Anda tidak ditemukan di tab Absensi. Hubungi Danton.');
+      if (!g) return err('Nama Anda tidak ditemukan di tab Absensi. Hubungi pimpinan.');
       const lat = +b.lat, lon = +b.lon, acc = Math.round(+b.akurasi);
       const t = titikUntuk(u.kompi, ap.k);
       // demo: posisi simulasi dianggap berada di titik apel yang berlaku
@@ -253,7 +256,7 @@ export function demoApi(action, b) {
       return ok({ apel: ap.nama, status, statusTeks: status === 'H' ? 'Hadir' : 'Terlambat', jarak, waktu: n.hm, titik: t.nama });
     }
     case 'keluar': {
-      if (!u.bio) return err('Nama Anda tidak ditemukan di Biodata. Hubungi Danton.');
+      if (!u.bio) return err('Nama Anda tidak ditemukan di Biodata. Hubungi pimpinan.');
       if (kb.find((k) => k.nrp === u.nrp && !k.kembali)) return err('Anda masih tercatat di luar asrama. Lapor kembali dulu.');
       if (String(b.tujuan || '').trim().length < 3) return err('Isi tujuan / lokasi yang akan dituju.');
       const bj = parseHM(b.batasJam); if (bj == null) return err('Isi jam batas kembali.');
@@ -281,6 +284,22 @@ export function demoApi(action, b) {
         bulanSekarang: n.ym,
         izin: izin.filter((r) => r.nrp === u.nrp).slice().reverse().map(izinOut),
       });
+    }
+    case 'ubahDataDiri': {
+      if (u.bio) return err('Data Anda diambil dari Biodata di spreadsheet. Laporkan ke pimpinan bila ada yang salah.');
+      const t = (v, m) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, m);
+      const pangkat = t(b.pangkat, 20), korps = t(b.korps, 20), jabatan = t(b.jabatan, 60);
+      let nama = t(b.nama, 60).replace(/\s+/g, ' ');
+      const depan = [pangkat, korps].filter(Boolean).join(' ').toLowerCase();
+      if (depan && (nama.toLowerCase() === depan || nama.toLowerCase() === pangkat.toLowerCase())) nama = '';
+      else if (depan && nama.toLowerCase().startsWith(depan + ' ')) nama = nama.slice(depan.length + 1).trim();
+      else if (pangkat && nama.toLowerCase().startsWith(pangkat.toLowerCase() + ' ')) nama = nama.slice(pangkat.length + 1).trim();
+      if (nama.length < 2) return err('Nama wajib diisi.');
+      const tampil = [pangkat, korps, nama].filter(Boolean).join(' ').slice(0, 80);
+      DIRI[u.nrp] = { pangkat, korps, jabatan, nama };
+      if (u.nrp === PIMPINAN.nrp) PIMPINAN.nama = tampil;
+      const sf = STAF.find((x) => x.nrp === u.nrp); if (sf) sf.nama = tampil;
+      return ok({ nama: tampil, dataDiri: DIRI[u.nrp] });
     }
     case 'gantiPin': {
       if (b.pinLama !== PIN) return err('PIN lama salah. (Demo: ' + PIN + ')');
@@ -430,7 +449,7 @@ export function demoApi(action, b) {
     }
     case 'mulaiBulanBaru': return err('Tab Absensi sudah untuk bulan ini.');
     case 'ajukanIzin': {
-      if (!u.bio) return err('Nama Anda tidak ditemukan di Biodata. Hubungi Danton.');
+      if (!u.bio) return err('Nama Anda tidak ditemukan di Biodata. Hubungi pimpinan.');
       if (!st.kategoriIzin.includes(b.kategori)) return err('Pilih kategori izin.');
       if (String(b.keterangan || '').trim().length < 5) return err('Tulis keterangan izin (minimal 5 huruf).');
       const a = parseSlot(b.mulai), z = parseSlot(b.sampai);
@@ -454,7 +473,7 @@ export function demoApi(action, b) {
     case 'batalkanIzin': {
       const r = izin.find((x) => x.id === b.id && x.nrp === u.nrp);
       if (!r) return err('Data izin tidak ditemukan.');
-      if (r.status !== 'MENUNGGU') return err('Izin yang sudah diputuskan tidak bisa dibatalkan. Hubungi Danton.');
+      if (r.status !== 'MENUNGGU') return err('Izin yang sudah diputuskan tidak bisa dibatalkan. Hubungi pimpinan.');
       r.status = 'DIBATALKAN';
       return ok({ ok: true });
     }

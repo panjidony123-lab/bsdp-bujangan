@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const CFG = window.BSDP_CONFIG || {};
 
 // ---------------- Penyimpanan lokal ----------------
@@ -30,6 +30,20 @@ function readActivationLink() {
 }
 const ACTIVATION = readActivationLink();
 const apiUrl = () => LS.get('api') || CFG.API_URL || '';
+
+// ---------------- Pasang ke layar utama HP ----------------
+// Chrome/Edge Android memberi event beforeinstallprompt → tombol "Pasang aplikasi". iPhone: petunjuk Safari.
+let installEvt = null;
+const installSubs = new Set();
+const notifyInstall = () => installSubs.forEach((f) => f());
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; notifyInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; LS.set('terpasang', '1'); notifyInstall(); });
+const UA = navigator.userAgent || '';
+const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(UA);
+// Browser bawaan aplikasi lain (WhatsApp, Facebook, Instagram, …) tidak bisa memasang aplikasi.
+const isInApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|; wv\)/i.test(UA) || (isIOS && !/Safari\//.test(UA));
 const isDemo = () => !apiUrl() || LS.get('demo') === '1';
 
 // ---------------- Klien API ----------------
@@ -169,6 +183,35 @@ function Clock({ zona }) {
 }
 
 // ---------------- Masuk & aktivasi ----------------
+function useInstall() {
+  const [, setN] = useState(0);
+  useEffect(() => { const f = () => setN((n) => n + 1); installSubs.add(f); return () => installSubs.delete(f); }, []);
+  return installEvt;
+}
+function PasangApp({ mb }) {
+  const evt = useInstall();
+  const [tutup, setTutup] = useState(LS.get('pasangTutup') === '1');
+  const isi = pasangIsi(evt, tutup, setTutup);
+  return isi ? html`<div style=${mb ? { marginBottom: mb } : null}>${isi}</div>` : null;
+}
+function pasangIsi(evt, tutup, setTutup) {
+  if (isStandalone() || (isDemo() && !evt)) return null;
+  const pasang = async () => {
+    const e = installEvt;
+    if (!e) return;
+    installEvt = null; notifyInstall();
+    e.prompt();
+    try { if ((await e.userChoice).outcome === 'accepted') toast('Aplikasi dipasang di layar utama'); } catch { /* abaikan */ }
+  };
+  if (evt) return html`<button class="btn block" onClick=${pasang}><${Icon} n="phone" /> Pasang aplikasi di HP</button>`;
+  if (tutup || LS.get('terpasang') === '1') return null;
+  const x = html`<button class="btn sm" onClick=${() => { LS.set('pasangTutup', '1'); setTutup(true); }}>Tutup</button>`;
+  if (isInApp) return html`<${Alert} t="warn"><b>Buka di ${isIOS ? 'Safari' : 'Chrome'} untuk memasang aplikasi.</b> Halaman ini terbuka di dalam aplikasi lain (mis. WhatsApp). Ketuk menu ${isIOS ? 'ikon kompas / ⋯' : '⋮'} → <b>Buka di ${isIOS ? 'Safari' : 'Chrome'}</b>.<//>`;
+  if (isIOS) return html`<${Alert}><b>Pasang di iPhone:</b> ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas) → <b>Tambah ke Layar Utama</b> → <b>Tambah</b>. Lalu buka dari ikon BSDP dan masuk sekali lagi.<div class="mt">${x}</div><//>`;
+  if (isAndroid) return html`<${Alert}><b>Pasang di HP:</b> ketuk menu <b>⋮</b> di kanan atas Chrome → <b>Instal aplikasi</b> atau <b>Tambahkan ke layar utama</b>.<div class="mt">${x}</div><//>`;
+  return null;
+}
+
 function Auth({ onIn }) {
   const [mode, setMode] = useState(ACTIVATION ? 'aktivasi' : 'login');
   const [f, setF] = useState({ nrp: ACTIVATION ? ACTIVATION.nrp : LS.get('nrp') || '', kode: ACTIVATION ? ACTIVATION.kode : '', pin: '', pin2: '' });
@@ -196,13 +239,14 @@ function Auth({ onIn }) {
       <div class="tabs"><button class=${mode === 'login' ? 'on' : ''} onClick=${() => setMode('login')}>Masuk</button><button class=${mode === 'aktivasi' ? 'on' : ''} onClick=${() => setMode('aktivasi')}>Aktivasi akun baru</button></div>
       <form class="stack" onSubmit=${submit}>
         ${err ? html`<${Alert} t="crit">${err}<//>` : null}
-        ${mode === 'aktivasi' ? html`<${Alert}>Masukkan kode aktivasi dari Danton, lalu buat PIN 6 digit milik Anda sendiri. Jangan beri tahu PIN ke siapa pun.<//>` : null}
+        ${mode === 'aktivasi' ? html`<${Alert}>Masukkan kode aktivasi dari pimpinan, lalu buat PIN 6 digit milik Anda sendiri. Jangan beri tahu PIN ke siapa pun.<//>` : null}
         <label class="field"><span>NRP</span><input class="input" inputmode="numeric" autocomplete="username" value=${f.nrp} onInput=${set('nrp')} required /></label>
         ${mode === 'aktivasi' ? html`<label class="field"><span>Kode aktivasi</span><input class="input mono" autocapitalize="characters" value=${f.kode} onInput=${set('kode')} required maxlength="12" /></label>` : null}
         <label class="field"><span>${mode === 'aktivasi' ? 'Buat PIN (6 angka)' : 'PIN'}</span><input class="input pin" type="password" inputmode="numeric" autocomplete=${mode === 'aktivasi' ? 'new-password' : 'current-password'} value=${f.pin} onInput=${set('pin')} required minlength="6" maxlength="6" /></label>
         ${mode === 'aktivasi' ? html`<label class="field"><span>Ulangi PIN</span><input class="input pin" type="password" inputmode="numeric" autocomplete="new-password" value=${f.pin2} onInput=${set('pin2')} required minlength="6" maxlength="6" /></label>` : null}
         <button class="btn primary block" type="submit" disabled=${busy || f.pin.length !== 6}>${busy ? html`<${Spinner} />` : html`<${Icon} n="login" />`} ${mode === 'aktivasi' ? 'Aktifkan & masuk' : 'Masuk'}</button>
       </form>
+      <div class="mt-lg"><${PasangApp} /></div>
       ${isDemo() ? html`<div class="mt-lg"><${Alert} t="warn"><b>Mode demo.</b> Aplikasi belum tersambung ke spreadsheet. Coba masuk dengan NRP <b>31190101</b> (anggota), <b>99990002</b> (pimpinan Ki A) atau <b>99990001</b> (pimpinan semua kompi), PIN <b>482913</b>.<//></div>` : null}
     </div>
   </div></div>`;
@@ -250,7 +294,7 @@ function Beranda({ me, reloadMe }) {
     <div class="idcard">
       <div class="row between"><span class="k">Kartu personel digital</span>${d.peran === 'PIMPINAN' ? html`<span class="badge dark">PIMPINAN</span>` : d.peran === 'DANKI' ? html`<span class="badge dark">PIMPINAN ${d.kompi}</span>` : null}</div>
       <div class="n">${d.nama}</div>
-      <div class="r">${d.bio ? [d.bio.pangkat, d.bio.korps, d.bio.jabatan].filter(Boolean).join(' · ') : d.peran === 'DANKI' ? 'Pimpinan kompi ' + d.kompi : 'Pimpinan semua kompi'}</div>
+      <div class="r">${d.bio ? [d.bio.pangkat, d.bio.korps, d.bio.jabatan].filter(Boolean).join(' · ') : [d.dataDiri && d.dataDiri.jabatan, d.peran === 'DANKI' ? 'Pimpinan kompi ' + d.kompi : d.peran === 'PIMPINAN' ? 'Pimpinan semua kompi' : ''].filter(Boolean).join(' · ')}</div>
       <div class="m"><div><span>NRP</span><b>${d.nrp}</b></div>${d.bio && d.bio.kompi ? html`<div><span>Kompi</span><b>${d.bio.peleton || d.bio.kompi}</b></div>` : null}${d.bio && d.bio.kamar ? html`<div><span>Kamar</span><b>${d.bio.kamar}</b></div>` : null}</div>
     </div>
 
@@ -298,7 +342,7 @@ function Beranda({ me, reloadMe }) {
       ? html`<div class="card"><div class="card-h"><span class="label">Izin</span><button class="btn sm" onClick=${() => setIzinOpen(true)}><${Icon} n="izin" s=${16} /> Ajukan izin</button></div>
           ${d.izin && d.izin.length
             ? html`<ul class="list">${d.izin.map((i) => html`<${IzinItem} key=${i.id} i=${i} hariIni=${d.hariIni} onBatal=${batal} />`)}</ul>`
-            : html`<div class="card-b small muted">Tidak ada izin aktif. Izin perlu keterangan dan foto bukti dari kamera, lalu disetujui Danton.</div>`}
+            : html`<div class="card-b small muted">Tidak ada izin aktif. Izin perlu keterangan dan foto bukti dari kamera, lalu disetujui pimpinan.</div>`}
         </div>`
       : null}
 
@@ -312,7 +356,7 @@ function Beranda({ me, reloadMe }) {
           <h1>${hasil.statusTeks}</h1>
           <p class="muted">Apel ${hasil.apel.toLowerCase()} · pukul ${hasil.waktu} · ${hasil.jarak} m dari ${hasil.titik || 'titik apel'}</p>
           ${hasil.simulasi ? html`<p class="small muted">(mode demo: posisi simulasi)</p>` : null}
-          <${Alert}>Menunggu verifikasi Danton.<//>
+          <${Alert}>Menunggu verifikasi pimpinan.<//>
           <button class="btn primary block mt" onClick=${() => setHasil(null)}>Selesai</button></div>
       <//>` : null}
     ${keluar ? html`<${KeluarForm} setelan=${d.setelan} hariIni=${d.hariIni} onClose=${() => setKeluar(false)} onDone=${() => { setKeluar(false); reloadMe(); }} />` : null}
@@ -553,7 +597,7 @@ function IzinForm({ me, onClose, onDone }) {
       const pos = await getPosition();
       const keluar = f.keluar && !sudahDiLuar;
       const r = await api('ajukanIzin', { kategori: f.kategori, keterangan: f.keterangan.trim(), mulai: f.mulai, sampai: f.sampai, keluar, batasTgl: f.batasTgl, batasJam: f.batasJam, foto, ...pos });
-      toast(`Izin terkirim (${r.jumlah} apel) — menunggu persetujuan Danton`);
+      toast(`Izin terkirim (${r.jumlah} apel) — menunggu persetujuan pimpinan`);
       onDone();
     } catch (ex) { setErr(ex.message); }
     finally { setBusy(false); }
@@ -582,7 +626,7 @@ function IzinForm({ me, onClose, onDone }) {
           ? html`<img class="photo-prev" src=${foto} alt="Foto bukti" /><button type="button" class="btn sm" onClick=${() => setCam(true)}><${Icon} n="undo" s=${16} /> Ambil ulang</button>`
           : html`<button type="button" class="photo-drop" onClick=${() => (f.kategori ? setCam(true) : setErr('Pilih jenis izin dulu, lalu ambil foto.'))}><${Icon} n="camera" s=${30} /> Ambil foto bukti</button>`}
       </div>
-      <${Alert}>Foto & lokasi diambil saat ini juga dan dicap waktu. Izin berlaku setelah disetujui Danton.<//>
+      <${Alert}>Foto & lokasi diambil saat ini juga dan dicap waktu. Izin berlaku setelah disetujui pimpinan.<//>
       <button class="btn primary block" type="submit" disabled=${busy}>${busy ? html`<${Spinner} /> Mengirim…` : html`<${Icon} n="izin" /> Kirim pengajuan izin`}</button>
     </form>
   <//>`;
@@ -1076,9 +1120,55 @@ function Setelan() {
 }
 
 // ---------------- Profil ----------------
-function Profil({ me, onLogout }) {
+// Pangkat & korps TNI AD untuk saran isian (boleh diketik bebas)
+const PANGKAT = ['Prada', 'Pratu', 'Praka', 'Kopda', 'Koptu', 'Kopka', 'Serda', 'Sertu', 'Serka', 'Serma', 'Pelda', 'Peltu', 'Letda', 'Lettu', 'Kapten', 'Mayor', 'Letkol', 'Kolonel', 'Brigjen', 'Mayjen', 'Letjen', 'Jenderal'];
+const KORPS = ['Inf', 'Kav', 'Arm', 'Arh', 'Czi', 'Chb', 'Cpl', 'Cpm', 'Cba', 'Ckm', 'Cku', 'Ctp', 'Caj', 'Chk', 'Cpn'];
+// "Kapten Czi Dony Panji" → { pangkat: 'Kapten', korps: 'Czi', nama: 'Dony Panji' }
+function pecahNama(s) {
+  const w = String(s || '').trim().split(/\s+/).filter(Boolean);
+  const cari = (list, x) => list.find((p) => p.toLowerCase() === String(x || '').toLowerCase());
+  const pangkat = cari(PANGKAT, w[0]) || '';
+  if (pangkat) w.shift();
+  const korps = pangkat ? cari(KORPS, w[0]) || '' : '';
+  if (korps) w.shift();
+  return { pangkat, korps, nama: w.join(' ') };
+}
+
+function DataDiriForm({ me, onClose, onSaved }) {
+  const d = me.dataDiri || {};
+  const [f, setF] = useState(() => (d.pangkat || d.korps ? { pangkat: d.pangkat, korps: d.korps, nama: d.nama, jabatan: d.jabatan || '' } : { ...pecahNama(d.nama || me.nama), jabatan: d.jabatan || '' }));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const tampil = [f.pangkat, f.korps, f.nama].map((x) => String(x || '').trim()).filter(Boolean).join(' ');
+  const simpan = async (e) => {
+    e.preventDefault();
+    setErr(null); setBusy(true);
+    try { onSaved(await api('ubahDataDiri', { pangkat: f.pangkat.trim(), korps: f.korps.trim(), nama: f.nama.trim(), jabatan: f.jabatan.trim() })); }
+    catch (ex) { setErr(ex.message); }
+    finally { setBusy(false); }
+  };
+  return html`<${Modal} title="Ubah data saya" onClose=${onClose}>
+    <form class="stack" onSubmit=${simpan}>
+      ${err ? html`<${Alert} t="crit">${err}<//>` : null}
+      <div class="grid2">
+        <label class="field"><span>Pangkat</span><input class="input" list="dl-pangkat" value=${f.pangkat} onInput=${set('pangkat')} maxlength="20" placeholder="mis. Kapten" /></label>
+        <label class="field"><span>Korps</span><input class="input" list="dl-korps" value=${f.korps} onInput=${set('korps')} maxlength="20" placeholder="mis. Czi" /></label>
+      </div>
+      <datalist id="dl-pangkat">${PANGKAT.map((p) => html`<option key=${p} value=${p} />`)}</datalist>
+      <datalist id="dl-korps">${KORPS.map((p) => html`<option key=${p} value=${p} />`)}</datalist>
+      <label class="field"><span>Nama (tanpa pangkat)</span><input class="input" value=${f.nama} onInput=${set('nama')} maxlength="60" required /></label>
+      <label class="field"><span>Jabatan</span><input class="input" value=${f.jabatan} onInput=${set('jabatan')} maxlength="60" placeholder="mis. Danyon, Pasi Ops, Danki A" /></label>
+      <div class="hint">Tampil sebagai: <b>${tampil || '–'}</b> — di kartu, daftar akun, dan catatan verifikasi.</div>
+      <button class="btn primary block" type="submit" disabled=${busy || f.nama.trim().length < 2}>${busy ? html`<${Spinner} />` : html`<${Icon} n="check" />`} Simpan data diri</button>
+    </form>
+  <//>`;
+}
+
+function Profil({ me, onLogout, reloadMe }) {
   const [f, setF] = useState({ lama: '', baru: '', ulang: '' });
   const [busy, setBusy] = useState(false);
+  const [ubah, setUbah] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value.replace(/\D/g, '').slice(0, 6) });
   const ganti = async (e) => {
     e.preventDefault();
@@ -1089,10 +1179,18 @@ function Profil({ me, onLogout }) {
     finally { setBusy(false); }
   };
   const b = me && me.bio;
+  const dd = me && me.dataDiri;
+  const baris = dd
+    ? [['Nama', me.nama], ['NRP', me.nrp], ['Pangkat / korps', [dd.pangkat, dd.korps].filter(Boolean).join(' ')], ['Jabatan', dd.jabatan], ['Peran', me.peran === 'PIMPINAN' ? 'Pimpinan semua kompi' : me.peran === 'DANKI' ? 'Pimpinan ' + me.kompi : 'Anggota']]
+    : [['Nama', me && me.nama], ['NRP', me && me.nrp], ['Pangkat / korps', b && [b.pangkat, b.korps].filter(Boolean).join(' ')], ['Jabatan', b && b.jabatan], ['Kompi / peleton', b && (b.peleton || b.kompi)], ['Kamar', b && b.kamar]];
   return html`
     <div class="card"><div class="card-h"><span class="label">Data saya</span></div><ul class="list">
-      ${[['Nama', me && me.nama], ['NRP', me && me.nrp], ['Pangkat / korps', b && [b.pangkat, b.korps].filter(Boolean).join(' ')], ['Jabatan', b && b.jabatan], ['Kompi / peleton', b && (b.peleton || b.kompi)], ['Kamar', b && b.kamar]].map(([k, v]) => html`<li key=${k} class="row between"><span class="muted">${k}</span><b>${v || '–'}</b></li>`)}
-    </ul><div class="card-b small muted">Data diri diubah oleh Danton di spreadsheet. Laporkan bila ada yang salah.</div></div>
+      ${baris.map(([k, v]) => html`<li key=${k} class="row between"><span class="muted">${k}</span><b>${v || '–'}</b></li>`)}
+    </ul>${dd
+      ? html`<div class="card-b"><button class="btn block" onClick=${() => setUbah(true)}><${Icon} n="user" /> Ubah data saya</button></div>`
+      : html`<div class="card-b small muted">Data diri diambil dari Biodata di spreadsheet. Laporkan ke pimpinan bila ada yang salah.</div>`}</div>
+    ${ubah ? html`<${DataDiriForm} me=${me} onClose=${() => setUbah(false)} onSaved=${() => { setUbah(false); toast('Data diri tersimpan'); reloadMe(); }} />` : null}
+    <${PasangApp} mb="12px" />
     <div class="card"><div class="card-h"><span class="label">Ganti PIN</span></div><form class="card-b stack" onSubmit=${ganti}>
       <label class="field"><span>PIN lama</span><input class="input pin" type="password" inputmode="numeric" value=${f.lama} onInput=${set('lama')} /></label>
       <label class="field"><span>PIN baru</span><input class="input pin" type="password" inputmode="numeric" value=${f.baru} onInput=${set('baru')} /></label>
@@ -1135,7 +1233,7 @@ function App() {
       ${tab === 'beranda' ? html`<${Beranda} me=${me} reloadMe=${loadMe} />` : null}
       ${tab === 'riwayat' ? html`<${Riwayat} />` : null}
       ${tab === 'pimpinan' && pimpinan ? html`<${Pimpinan} me=${me} />` : null}
-      ${tab === 'profil' ? html`<${Profil} me=${me} onLogout=${logout} />` : null}
+      ${tab === 'profil' ? html`<${Profil} me=${me} onLogout=${logout} reloadMe=${loadMe} />` : null}
     </main>
     <nav class="nav" aria-label="Navigasi">${tabs.map(([k, l, i]) => html`<button key=${k} class=${tab === k ? 'on' : ''} onClick=${() => { setTab(k); window.scrollTo(0, 0); }}><${Icon} n=${i} s=${22} />${l}</button>`)}</nav>
     <${Toasts} /><${Asker} />`;
