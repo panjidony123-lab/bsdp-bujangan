@@ -45,6 +45,8 @@ const st = {
   buka: 30, tutup: 90, toleransi: 10, batasDefault: 1290,
   kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Cuti', 'Izin luar biasa'],
   jenisDinas: ['Persiapan naik dinas dalam', 'Dinas dalam', 'Piket', 'Dinas dalam jaga gudang munisi', 'Istirahat dinas dalam'],
+  libur: { '2026-12-25': 'Natal', '2027-01-01': 'Tahun Baru Masehi' },
+  apelLibur: ['Malam'],
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -190,7 +192,7 @@ function titikUntuk(kompi, k) {
   else { t = TITIK[0] || { nama: st.titikNama, lat: st.lat, lon: st.lon, radius: null }; sumber = 'utama'; }
   return { nama: t.nama, lat: t.lat, lon: t.lon, radius: t.radius || st.radius, sumber };
 }
-const pub = () => ({ titikNama: st.titikNama, titikSiap: st.lat != null, radius: st.radius, jadwal: Object.fromEntries(APEL.map((a) => [a, hm(st.jadwal[a])])), buka: st.buka, tutup: st.tutup, toleransi: st.toleransi, batasDefault: hm(st.batasDefault), kategoriIzin: st.kategoriIzin.filter((k) => !/dinas dalam/i.test(k)), jenisDinas: st.jenisDinas });
+const pub = () => ({ titikNama: st.titikNama, titikSiap: st.lat != null, radius: st.radius, jadwal: Object.fromEntries(APEL.map((a) => [a, hm(st.jadwal[a])])), buka: st.buka, tutup: st.tutup, toleransi: st.toleransi, batasDefault: hm(st.batasDefault), kategoriIzin: st.kategoriIzin.filter((k) => !/dinas dalam/i.test(k)), jenisDinas: st.jenisDinas, libur: st.libur, apelLibur: st.apelLibur });
 
 const tok = (nrp) => `demo-${nrp}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}${'x'.repeat(30)}`;
 function user(token) {
@@ -489,6 +491,8 @@ export function demoApi(action, b) {
       for (const k of Object.keys(d)) {
         const v = d[k];
         if (k === 'kategori_izin') { const it = String(v).split(/[;\n]/).map((x) => x.trim()).filter(Boolean); if (!it.length) return err('Kategori izin harus 1 sampai 30 baris.'); st.kategoriIzin = it; continue; }
+        if (k === 'hari_libur') { const m = {}; for (const x of String(v).split(/[;\n]/).map((y) => y.trim()).filter(Boolean)) { const g = /^(\d{4}-\d{2}-\d{2})\s*(.*)$/.exec(x); if (!g) return err('Format hari libur salah: "' + x + '". Tulis YYYY-MM-DD lalu nama.'); m[g[1]] = g[2] || 'Libur nasional'; } st.libur = m; continue; }
+        if (k === 'apel_hari_libur') { st.apelLibur = APEL.filter((a) => String(v).toLowerCase().includes(a.toLowerCase())); continue; }
         if (k === 'jenis_dinas') { const it = String(v).split(/[;\n]/).map((x) => x.trim()).filter(Boolean); if (!it.length) return err('Jenis dinas dalam harus 1 sampai 30 baris.'); st.jenisDinas = it; continue; }
         if (k === 'app_url') { if (!/^https:\/\//.test(v)) return err('Alamat aplikasi harus berupa tautan https:// yang valid.'); st.appUrl = String(v); continue; }
         if (/^jam_|batas_kembali/.test(k)) { const m = parseHM(v); if (m == null) return err(`Format jam salah untuk ${k} (HH:MM).`); if (k === 'batas_kembali_default') st.batasDefault = m; else st.jadwal[k === 'jam_pagi' ? 'Pagi' : k === 'jam_siang' ? 'Siang' : 'Malam'] = m; continue; }

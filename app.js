@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.5.4';
+const VERSION = '1.6.0';
 const menuPantau = (peran) => (peran === 'DANKI' ? 'Kompi' : peran === 'PASI' ? 'Pantau' : 'Pimpinan');
 const CFG = window.BSDP_CONFIG || {};
 
@@ -322,14 +322,16 @@ function Beranda({ me, reloadMe }) {
                 <p class="small muted center">Tidak bisa hadir? Pilih <b>Ajukan izin</b>, atau <b>Dinas dalam</b> bila sedang jaga/piket di satuan.</p>`
               : ap && recNow
               ? html`<${Alert} t=${recNow === 'H' ? 'good' : recNow === 'T' ? 'warn' : 'info'}>Apel ${ap.nama.toLowerCase()}: tercatat <b>${KODE_ARTI[recNow] || recNow}</b>.<//>`
-              : html`<div class="empty"><${Icon} n="clock" s=${26} /><div class="mt">${d.apelBerikut ? `Absen apel ${d.apelBerikut.nama.toLowerCase()} dibuka pukul ${d.apelBerikut.buka} (apel ${d.apelBerikut.jam}).` : 'Semua apel hari ini sudah lewat.'}</div></div>`}
+              : html`<div class="empty"><${Icon} n="clock" s=${26} /><div class="mt">${d.apelBerikut ? `Absen apel ${d.apelBerikut.nama.toLowerCase()} dibuka pukul ${d.apelBerikut.buka} (apel ${d.apelBerikut.jam}).` : 'Semua apel hari ini sudah lewat.'}</div>${d.libur ? html`<div class="small mt"><span class="badge">${d.libur === 'Minggu' ? 'Hari Minggu' : 'Libur: ' + d.libur}</span> hanya apel ${((d.setelan.apelLibur) || ['Malam']).join(' & ').toLowerCase()}.</div>` : null}</div>`}
           </div>
         </div></div>`
       : html`<div class="card"><div class="card-b"><${Alert}>Akun ini tidak terdaftar di tab Absensi, jadi tidak ikut absen apel. Gunakan menu <b>${menuPantau(d.peran)}</b> untuk memantau.<//></div></div>`}
 
     ${d.bisaAbsen
       ? html`<div class="card"><div class="card-h"><span class="label">Apel hari ini</span></div><div class="card-b"><div class="apel-steps">
-          ${d.catatan.map((c) => html`<div key=${c.apel} class=${'apel-step' + (ap && ap.nama === c.apel ? ' now' : '')}><div class="t">${c.apel}</div><div class="j">${d.setelan.jadwal[c.apel] || '–'}</div><${Code} k=${c.kode} /></div>`)}
+          ${d.catatan.map((c) => c.ada === false
+            ? html`<div key=${c.apel} class="apel-step off"><div class="t">${c.apel}</div><div class="j">Libur</div><span class="code off">tidak ada</span></div>`
+            : html`<div key=${c.apel} class=${'apel-step' + (ap && ap.nama === c.apel ? ' now' : '')}><div class="t">${c.apel}</div><div class="j">${d.setelan.jadwal[c.apel] || '–'}</div><${Code} k=${c.kode} /></div>`)}
         </div></div></div>`
       : null}
 
@@ -437,7 +439,7 @@ function Riwayat() {
       <div class="chips">${Object.keys(KODE_ARTI).map((k) => html`<span key=${k} class="row" style=${{ gap: '4px' }}><${Code} k=${k} /><span class="small">${r.rekap[k] || 0}</span></span>`)}</div>
       <div class="cal mt-lg">
         <div></div><div class="h">PAGI</div><div class="h">SIANG</div><div class="h">MALAM</div>
-        ${r.kode.slice(0, days).map((row, i) => html`<div key=${'d' + i} class=${'d' + (bulanIni && i + 1 === r.hariIni ? ' today' : '')}>${i + 1} ${y ? HARI[new Date(Date.UTC(y, m - 1, i + 1)).getUTCDay()].slice(0, 3) : ''}</div>${row.map((k, j) => html`<${Code} key=${i + '-' + j} k=${k} />`)}`)}
+        ${r.kode.slice(0, days).map((row, i) => { const lb = r.libur && r.libur[i + 1]; return html`<div key=${'d' + i} class=${'d' + (bulanIni && i + 1 === r.hariIni ? ' today' : '') + (lb ? ' libur' : '')} title=${lb || ''}>${i + 1} ${y ? HARI[new Date(Date.UTC(y, m - 1, i + 1)).getUTCDay()].slice(0, 3) : ''}</div>${row.map((k, j) => (lb && !k && !(r.apelLibur || ['Malam']).includes(APEL3[j]) ? html`<span key=${i + '-' + j} class="code off" title=${'Tidak ada apel · ' + lb}>·</span>` : html`<${Code} key=${i + '-' + j} k=${k} />`))}`; })}
       </div>
     </div></div>
     <div class="card"><div class="card-h"><span class="label">Izin saya</span></div>
@@ -469,14 +471,26 @@ function fmtSlot(v, hariIni) {
 const rentang = (i, hariIni) => (i.mulai === i.sampai ? fmtSlot(i.mulai, hariIni) : `${fmtSlot(i.mulai, hariIni)} – ${fmtSlot(i.sampai, hariIni)}`);
 const fmtJarak = (m) => (m === '' || m == null || isNaN(+m) ? '' : +m >= 1000 ? `${(+m / 1000).toFixed(1)} km dari titik apel` : `${m} m dari titik apel`);
 // Daftar slot apel mulai hari ini: i = urutan global (hari × 3 + apel) agar mudah dibandingkan.
-function slotList(hariIni, jadwal, days) {
+// Minggu & libur nasional: hanya apel yang diatur pimpinan (bawaan: malam).
+function liburNama(st, ymd) {
+  if (st && st.libur && st.libur[ymd]) return st.libur[ymd];
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0 ? 'Minggu' : '';
+}
+const apelAda = (st, ymd, k) => !liburNama(st, ymd) || ((st && st.apelLibur) || ['Malam']).includes(APEL3[k]);
+function slotList(hariIni, jadwal, days, st) {
   const out = [];
   for (let d = 0; d < days; d++) {
     const ymd = addDays(hariIni, d);
-    APEL3.forEach((a, k) => out.push({ i: d * 3 + k, v: `${ymd} ${a}`, ymd, label: `${namaHari(ymd, hariIni)} · ${a}${jadwal && jadwal[a] ? ' (' + jadwal[a] + ')' : ''}` }));
+    const lb = liburNama(st, ymd);
+    APEL3.forEach((a, k) => out.push({ i: d * 3 + k, v: `${ymd} ${a}`, ymd, ada: apelAda(st, ymd, k), label: `${namaHari(ymd, hariIni)}${lb && lb !== 'Minggu' ? ' (' + lb + ')' : ''} · ${a}${jadwal && jadwal[a] ? ' (' + jadwal[a] + ')' : ''}` }));
   }
   return out;
 }
+// Geser ke apel terdekat yang dilaksanakan (maju / mundur)
+const majuAda = (slots, v) => { const s0 = slots.find((x) => x.v === v); const s = s0 && slots.find((x) => x.i >= s0.i && x.ada); return s ? s.v : v; };
+const mundurAda = (slots, v) => { const s0 = slots.find((x) => x.v === v); const s = s0 && [...slots].reverse().find((x) => x.i <= s0.i && x.ada); return s ? s.v : v; };
+const hitungAda = (slots, a, b) => slots.filter((x) => x.ada && x.i >= a && x.i <= b).length;
 
 function nowStamp(zona) {
   let s;
@@ -586,13 +600,13 @@ function Kamera({ info, onDone, onClose }) {
 function IzinForm({ me, onClose, onDone }) {
   const d = me;
   const kats = (d.setelan && d.setelan.kategoriIzin) || [];
-  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 39), [d.hariIni]);
-  const defMulai = d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`;
+  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 39, d.setelan), [d.hariIni]);
+  const defMulai = majuAda(slots, d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`);
   const sudahDiLuar = !!d.keberadaan;
-  // Batas kembali bawaan = jam apel berikutnya setelah rentang izin.
+  // Batas kembali bawaan = jam apel berikutnya (yang dilaksanakan) setelah rentang izin.
   const batasDari = (v) => {
     const s0 = slots.find((x) => x.v === v);
-    const nx = s0 && slots.find((x) => x.i === s0.i + 1);
+    const nx = s0 && slots.find((x) => x.i > s0.i && x.ada);
     const jam = nx && d.setelan.jadwal[APEL3[nx.i % 3]];
     return nx && jam ? { batasTgl: nx.ymd, batasJam: jam } : { batasTgl: v.slice(0, 10), batasJam: d.setelan.batasDefault || '21:30' };
   };
@@ -603,8 +617,8 @@ function IzinForm({ me, onClose, onDone }) {
   const [err, setErr] = useState(null);
   const idx = (v) => { const s = slots.find((x) => x.v === v); return s ? s.i : -1; };
   const iM = idx(f.mulai);
-  const opsiMulai = slots.filter((s) => s.i < 24);
-  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + (kodeIzin(f.kategori) === 'C' ? 90 : 45));
+  const opsiMulai = slots.filter((s) => s.i < 24 && s.ada);
+  const opsiSampai = slots.filter((s) => s.ada && s.i >= iM && s.i < iM + (kodeIzin(f.kategori) === 'C' ? 90 : 45));
   const pilihKat = (k) => setF({ ...f, kategori: k, keluar: !tanpaKeluar(k) });
   const setMulai = (v) => { const s = idx(f.sampai) < idx(v) ? v : f.sampai; setF({ ...f, mulai: v, sampai: s, ...batasDari(s) }); };
   const setSampai = (v) => setF({ ...f, sampai: v, ...batasDari(v) });
@@ -635,7 +649,7 @@ function IzinForm({ me, onClose, onDone }) {
         <label class="field"><span>Mulai apel</span><select class="input" value=${f.mulai} onChange=${(e) => setMulai(e.target.value)}>${opsiMulai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
         <label class="field"><span>Sampai apel</span><select class="input" value=${f.sampai} onChange=${(e) => setSampai(e.target.value)}>${opsiSampai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
       </div>
-      <div class="hint">${idx(f.sampai) - iM + 1} apel akan tercatat <b>${kodeIzin(f.kategori)}</b> setelah disetujui.${tanpaKeluar(f.kategori) && !f.keluar ? ' Tetap di satuan, tidak perlu lapor keluar.' : ''}</div>
+      <div class="hint">${hitungAda(slots, iM, idx(f.sampai))} apel akan tercatat <b>${kodeIzin(f.kategori)}</b> setelah disetujui.${tanpaKeluar(f.kategori) && !f.keluar ? ' Tetap di satuan, tidak perlu lapor keluar.' : ''}</div>
       ${sudahDiLuar
         ? html`<${Alert}>Anda sudah tercatat di luar asrama (${d.keberadaan.jenis}). Tetap tekan <b>Lapor kembali</b> saat tiba di asrama.<//>`
         : html`<label class="check-row"><input type="checkbox" checked=${f.keluar} onChange=${(e) => setF({ ...f, keluar: e.target.checked })} /> Saya keluar asrama untuk izin ini</label>
@@ -668,8 +682,8 @@ const maksDD = (jenis) => (/gudang\s*munisi/i.test(jenis || '') ? 30 : 21);
 function DinasForm({ me, onClose, onDone }) {
   const d = me;
   const jenis = (d.setelan && d.setelan.jenisDinas) || [];
-  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 19), [d.hariIni]);
-  const defMulai = d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`;
+  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 19, d.setelan), [d.hariIni]);
+  const defMulai = majuAda(slots, d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`);
   const [f, setF] = useState({ jenis: '', keterangan: '', mulai: defMulai, sampai: defMulai });
   const atur = aturanDD(f.jenis);
   const maks = maksDD(f.jenis);
@@ -677,18 +691,18 @@ function DinasForm({ me, onClose, onDone }) {
   const [err, setErr] = useState(null);
   const idx = (v) => { const s = slots.find((x) => x.v === v); return s ? s.i : -1; };
   const iM = idx(f.mulai);
-  const opsiMulai = slots.filter((s) => s.i < 24);
-  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + maks);
-  const ujung = (r, mulai) => `${addDays(mulai.slice(0, 10), r.hari)} ${r.sampai}`;
+  const opsiMulai = slots.filter((s) => s.i < 24 && s.ada);
+  const opsiSampai = slots.filter((s) => s.ada && s.i >= iM && s.i < iM + maks);
+  const ujung = (r, mulai) => mundurAda(slots, `${addDays(mulai.slice(0, 10), r.hari)} ${r.sampai}`);
   const pilihJenis = (k) => {
     setErr(null);
     const r = aturanDD(k);
     if (!r) return setF({ ...f, jenis: k, sampai: idx(f.sampai) >= idx(f.mulai) + maksDD(k) ? f.mulai : f.sampai });
-    const m = `${d.hariIni} ${r.mulai}`;
+    const m = majuAda(slots, `${d.hariIni} ${r.mulai}`);
     setF({ ...f, jenis: k, mulai: m, sampai: ujung(r, m) });
   };
   const setMulai = (v) => setF({ ...f, mulai: v, sampai: atur ? ujung(atur, v) : idx(f.sampai) < idx(v) || idx(f.sampai) >= idx(v) + maks ? v : f.sampai });
-  const berikut = slots.find((x) => x.i === idx(f.sampai) + 1);
+  const berikut = slots.find((x) => x.i > idx(f.sampai) && x.ada);
   const kirim = async (e) => {
     e.preventDefault();
     setErr(null);
@@ -713,7 +727,7 @@ function DinasForm({ me, onClose, onDone }) {
         <label class="field"><span>Mulai apel</span><select class="input" value=${f.mulai} onChange=${(e) => setMulai(e.target.value)}>${opsiMulai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
         <label class="field"><span>Sampai apel</span><select class="input" value=${f.sampai} onChange=${(e) => setF({ ...f, sampai: e.target.value })}>${opsiSampai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
       </div>
-      <div class="hint">${idx(f.sampai) - iM + 1} apel langsung tercatat <b>DD</b> (dinas dalam).${berikut ? html` Apel berikutnya yang wajib diikuti: <b>${namaHari(berikut.ymd, d.hariIni)} ${APEL3[berikut.i % 3].toLowerCase()}</b>.` : ''} Paling lama ${maks / 3} hari sekali lapor.</div>
+      <div class="hint">${hitungAda(slots, iM, idx(f.sampai))} apel langsung tercatat <b>DD</b> (dinas dalam).${berikut ? html` Apel berikutnya yang wajib diikuti: <b>${namaHari(berikut.ymd, d.hariIni)} ${APEL3[berikut.i % 3].toLowerCase()}</b>.` : ''} Paling lama ${maks / 3} hari sekali lapor.</div>
       <label class="field"><span>Keterangan (opsional)</span><input class="input" maxlength="200" value=${f.keterangan} onInput=${(e) => setF({ ...f, keterangan: e.target.value })} placeholder="mis. jaga pos 2, ronde malam" /></label>
       <${Alert}>Tidak perlu foto dan tidak menunggu persetujuan. Pimpinan kompi tetap bisa melihat dan membatalkan bila tidak sesuai.<//>
       <button class="btn primary block" type="submit" disabled=${busy}>${busy ? html`<${Spinner} /> Menyimpan…` : html`<${Icon} n="shield" /> Laporkan dinas dalam`}</button>
@@ -1004,7 +1018,9 @@ function Ringkasan({ semua, kompi, setKompi }) {
     </div>
     ${semua && !kompi ? html`<${PerKompi} rows=${s.perKompi} apel=${s.apelFokus} setKompi=${setKompi} />` : null}
     <div class="card"><div class="card-h"><span class="label">Apel hari ini${s.kompi ? ' · ' + s.kompi : ''}</span></div><div class="card-b stack">
-      ${s.apel.map((a) => html`<div key=${a.apel}><div class="row between"><b>${a.apel}</b><span class="small muted">${a.hadir}/${a.total} hadir${a.T ? ' · ' + a.T + ' terlambat' : ''}${a.TH ? ' · ' + a.TH + ' tanpa ket.' : ''}</span></div><${Seg} a=${a} /></div>`)}
+      ${s.apel.map((a) => a.libur
+        ? html`<div key=${a.apel} class="row between"><b class="muted">${a.apel}</b><span class="small muted">tidak ada apel · ${s.libur === 'Minggu' ? 'hari Minggu' : s.libur}</span></div>`
+        : html`<div key=${a.apel}><div class="row between"><b>${a.apel}</b><span class="small muted">${a.hadir}/${a.total} hadir${a.T ? ' · ' + a.T + ' terlambat' : ''}${a.TH ? ' · ' + a.TH + ' tanpa ket.' : ''}</span></div><${Seg} a=${a} /></div>`)}
       <div class="legend"><span><i style=${{ background: SC.hadir }}></i>Hadir</span><span><i style=${{ background: SC.terlambat }}></i>Terlambat</span><span><i style=${{ background: SC.ket }}></i>Berketerangan</span><span><i style=${{ background: SC.th }}></i>Tanpa ket.</span><span><i style=${{ background: SC.belum }}></i>Belum</span></div>
     </div></div>
 
@@ -1226,6 +1242,8 @@ function Setelan() {
   const [nama, setNama] = useState('');
   const [kat, setKat] = useState('');
   const [jd, setJd] = useState('');
+  const [lib, setLib] = useState('');
+  const [apl, setApl] = useState(['Malam']);
   useEffect(() => {
     if (!d.data) return;
     const s = d.data.setelan;
@@ -1234,6 +1252,8 @@ function Setelan() {
     setNama(s.titikNama || '');
     setKat((s.kategoriIzin || []).join('\n'));
     setJd((s.jenisDinas || []).join('\n'));
+    setLib(Object.keys(s.libur || {}).sort().map((k) => k + ' ' + s.libur[k]).join('\n'));
+    setApl(s.apelLibur || ['Malam']);
   }, [d.data]);
   if (!f) return html`<div class="card"><div class="card-b"><div class="skeleton"></div></div></div>`;
   const s = d.data.setelan;
@@ -1292,6 +1312,13 @@ function Setelan() {
       <label class="field"><span>Satu jenis per baris</span><textarea class="input" rows="5" value=${jd} onInput=${(e) => setJd(e.target.value)}></textarea></label>
       <div class="hint">Dilaporkan anggota lewat tombol Dinas dalam: langsung tercatat DD, tanpa foto dan tanpa persetujuan.</div>
       <button class="btn primary block" disabled=${busy === 'jd'} onClick=${async () => { setBusy('jd'); try { await api('simpanSetelan', { data: { jenis_dinas: jd } }); toast('Jenis dinas dalam tersimpan'); d.reload(); } catch (e) { toast(e.message, 'err'); } finally { setBusy(null); } }}>Simpan jenis dinas dalam</button>
+    </div></div>
+    <div class="card"><div class="card-h"><span class="label">Hari Minggu & libur nasional</span><span class="badge">${lib.split('\n').filter((x) => x.trim()).length} tanggal</span></div><div class="card-b stack">
+      <div class="field"><span>Apel yang tetap dilaksanakan</span>
+        <div class="row" style=${{ gap: '14px' }}>${APEL3.map((a) => html`<label key=${a} class="check-row"><input type="checkbox" checked=${apl.includes(a)} onChange=${(e) => setApl(e.target.checked ? APEL3.filter((x) => x === a || apl.includes(x)) : apl.filter((x) => x !== a))} /> ${a}</label>`)}</div></div>
+      <label class="field"><span>Tanggal libur nasional (satu per baris: YYYY-MM-DD Nama)</span><textarea class="input mono" rows="8" value=${lib} onInput=${(e) => setLib(e.target.value)}></textarea></label>
+      <div class="hint">Hari Minggu otomatis libur. Pada hari libur, apel yang tidak dicentang tidak dibuka, tidak masuk daftar belum absen, dan dilewati saat izin atau dinas dalam diterapkan. Cuti bersama tidak termasuk; tambahkan bila satuan juga meniadakan apel.</div>
+      <button class="btn primary block" disabled=${busy === 'lib'} onClick=${async () => { setBusy('lib'); try { await api('simpanSetelan', { data: { hari_libur: lib, apel_hari_libur: apl.join(', ') } }); toast('Hari libur tersimpan'); d.reload(); } catch (e) { toast(e.message, 'err'); } finally { setBusy(null); } }}>Simpan hari libur</button>
     </div></div>
     <div class="card"><div class="card-b stack">
       <div class="small muted">Bulan Absensi di spreadsheet: <b>${d.data.bulanAbsensi || '–'}</b>. Pergantian bulan juga berjalan otomatis saat absen pertama di bulan baru.</div>

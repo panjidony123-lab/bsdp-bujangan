@@ -198,3 +198,8 @@ textarea.input { resize: vertical; min-height: 84px; }
 .titik-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: center; }
 .titik-row .titik-val { font-weight: 650; }
 .titik-row select.input { min-height: 42px; padding: 8px 10px; }
+
+/* v1.6: hari Minggu & libur nasional */
+.code.off { background: transparent; color: var(--text-3); font-weight: 600; font-size: 11px; }
+.apel-step.off { opacity: .55; }
+.cal .d.libur { color: var(--crit-text); }
