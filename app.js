@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.4';
 const menuPantau = (peran) => (peran === 'DANKI' ? 'Kompi' : peran === 'PASI' ? 'Pantau' : 'Pimpinan');
 const CFG = window.BSDP_CONFIG || {};
 
@@ -655,19 +655,40 @@ function IzinForm({ me, onClose, onDone }) {
 }
 
 // ---------------- Dinas dalam (kode DD: langsung tercatat, tanpa foto, tanpa persetujuan) ----------------
+// Aturan satuan: rentang apel terisi otomatis saat jenis dipilih (tetap bisa diubah). Hari turun ikut DD (istirahat).
+function aturanDD(jenis) {
+  const j = String(jenis || '');
+  if (/persiapan|istirahat/i.test(j)) return null;
+  if (/gudang\s*munisi/i.test(j)) return { mulai: 'Malam', hari: 7, sampai: 'Malam', teks: 'Jaga gudang munisi ±7 hari, naik sore. Hari turun libur, apel lagi keesokan paginya.' };
+  if (/piket/i.test(j)) return { mulai: 'Siang', hari: 1, sampai: 'Malam', teks: 'Piket 1×24 jam mulai 10.00. Hari turun tidak ikut apel siang & malam, apel lagi keesokan paginya.' };
+  if (/dinas dalam|jaga pos/i.test(j)) return { mulai: 'Malam', hari: 1, sampai: 'Malam', teks: 'Jaga pos 1×24 jam, naik sore. Hari turun tidak ikut apel malam, apel lagi keesokan paginya.' };
+  return null;
+}
+const maksDD = (jenis) => (/gudang\s*munisi/i.test(jenis || '') ? 30 : 21);
 function DinasForm({ me, onClose, onDone }) {
   const d = me;
   const jenis = (d.setelan && d.setelan.jenisDinas) || [];
-  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 15), [d.hariIni]);
+  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 19), [d.hariIni]);
   const defMulai = d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`;
   const [f, setF] = useState({ jenis: '', keterangan: '', mulai: defMulai, sampai: defMulai });
+  const atur = aturanDD(f.jenis);
+  const maks = maksDD(f.jenis);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const idx = (v) => { const s = slots.find((x) => x.v === v); return s ? s.i : -1; };
   const iM = idx(f.mulai);
   const opsiMulai = slots.filter((s) => s.i < 24);
-  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + 21);
-  const setMulai = (v) => setF({ ...f, mulai: v, sampai: idx(f.sampai) < idx(v) || idx(f.sampai) >= idx(v) + 21 ? v : f.sampai });
+  const opsiSampai = slots.filter((s) => s.i >= iM && s.i < iM + maks);
+  const ujung = (r, mulai) => `${addDays(mulai.slice(0, 10), r.hari)} ${r.sampai}`;
+  const pilihJenis = (k) => {
+    setErr(null);
+    const r = aturanDD(k);
+    if (!r) return setF({ ...f, jenis: k, sampai: idx(f.sampai) >= idx(f.mulai) + maksDD(k) ? f.mulai : f.sampai });
+    const m = `${d.hariIni} ${r.mulai}`;
+    setF({ ...f, jenis: k, mulai: m, sampai: ujung(r, m) });
+  };
+  const setMulai = (v) => setF({ ...f, mulai: v, sampai: atur ? ujung(atur, v) : idx(f.sampai) < idx(v) || idx(f.sampai) >= idx(v) + maks ? v : f.sampai });
+  const berikut = slots.find((x) => x.i === idx(f.sampai) + 1);
   const kirim = async (e) => {
     e.preventDefault();
     setErr(null);
@@ -686,12 +707,13 @@ function DinasForm({ me, onClose, onDone }) {
     <form class="stack" onSubmit=${kirim}>
       ${err ? html`<${Alert} t="crit">${err}<//>` : null}
       <div class="field"><span>Jenis dinas dalam</span>
-        <div class="chipgrid" role="radiogroup" aria-label="Jenis dinas dalam">${jenis.map((k) => html`<button type="button" key=${k} role="radio" aria-checked=${f.jenis === k} class=${'chip' + (f.jenis === k ? ' on' : '')} onClick=${() => setF({ ...f, jenis: k })}>${k}</button>`)}</div></div>
+        <div class="chipgrid" role="radiogroup" aria-label="Jenis dinas dalam">${jenis.map((k) => html`<button type="button" key=${k} role="radio" aria-checked=${f.jenis === k} class=${'chip' + (f.jenis === k ? ' on' : '')} onClick=${() => pilihJenis(k)}>${k}</button>`)}</div></div>
+      ${atur ? html`<${Alert}><b>Aturan satuan:</b> ${atur.teks} Apel mulai & sampai sudah diisi; ubah bila jadwal Anda berbeda.<//>` : null}
       <div class="stack">
         <label class="field"><span>Mulai apel</span><select class="input" value=${f.mulai} onChange=${(e) => setMulai(e.target.value)}>${opsiMulai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
         <label class="field"><span>Sampai apel</span><select class="input" value=${f.sampai} onChange=${(e) => setF({ ...f, sampai: e.target.value })}>${opsiSampai.map((s) => html`<option key=${s.v} value=${s.v}>${s.label}</option>`)}</select></label>
       </div>
-      <div class="hint">${idx(f.sampai) - iM + 1} apel langsung tercatat <b>DD</b> (dinas dalam). Paling lama 7 hari sekali lapor.</div>
+      <div class="hint">${idx(f.sampai) - iM + 1} apel langsung tercatat <b>DD</b> (dinas dalam).${berikut ? html` Apel berikutnya yang wajib diikuti: <b>${namaHari(berikut.ymd, d.hariIni)} ${APEL3[berikut.i % 3].toLowerCase()}</b>.` : ''} Paling lama ${maks / 3} hari sekali lapor.</div>
       <label class="field"><span>Keterangan (opsional)</span><input class="input" maxlength="200" value=${f.keterangan} onInput=${(e) => setF({ ...f, keterangan: e.target.value })} placeholder="mis. jaga pos 2, ronde malam" /></label>
       <${Alert}>Tidak perlu foto dan tidak menunggu persetujuan. Pimpinan kompi tetap bisa melihat dan membatalkan bila tidak sesuai.<//>
       <button class="btn primary block" type="submit" disabled=${busy}>${busy ? html`<${Spinner} /> Menyimpan…` : html`<${Icon} n="shield" /> Laporkan dinas dalam`}</button>

@@ -44,7 +44,7 @@ const st = {
   radius: 100, radiusAsrama: 300, akurasiMaks: 100, jadwal: { Pagi: 420, Siang: 780, Malam: 1140 },
   buka: 30, tutup: 90, toleransi: 10, batasDefault: 1290,
   kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Cuti', 'Izin luar biasa'],
-  jenisDinas: ['Persiapan naik dinas dalam', 'Dinas dalam', 'Dinas dalam jaga gudang munisi', 'Istirahat dinas dalam'],
+  jenisDinas: ['Persiapan naik dinas dalam', 'Dinas dalam', 'Piket', 'Dinas dalam jaga gudang munisi', 'Istirahat dinas dalam'],
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -529,7 +529,8 @@ export function demoApi(action, b) {
       if (!a || !z) return err('Pilih apel mulai dan sampai.');
       if (cmpSlot(z, a) < 0) return err('Apel "sampai" tidak boleh sebelum apel "mulai".');
       if (a.ymd < n.ymd || a.ymd > addDays(n.ymd, 7)) return err('Dinas dalam bisa dilaporkan untuk apel hari ini sampai 7 hari ke depan.');
-      if (slotsBetween(a, z).length > 21) return err('Lapor dinas dalam paling lama 7 hari sekaligus.');
+      const maks = /gudang\s*munisi/i.test(b.jenis) ? 30 : 21;
+      if (slotsBetween(a, z).length > maks) return err('Lapor ' + b.jenis.toLowerCase() + ' paling lama ' + maks / 3 + ' hari sekaligus.');
       if (dinas.some((r) => r.nrp === u.nrp && r.status === 'TERCATAT' && cmpSlot(parseSlot(r.mulai), z) <= 0 && cmpSlot(a, parseSlot(r.sampai)) <= 0)) return err('Sudah ada laporan dinas dalam Anda di rentang itu. Batalkan yang lama dulu bila ingin mengubah.');
       const r = dinasBaru({ nrp: u.nrp, nama: u.nama, pangkat: u.bio.pangkat || '' }, b.jenis, String(b.keterangan || '').trim().slice(0, 200), b.mulai, b.sampai);
       return ok({ id: r.id, status: r.status, jumlah: r.jumlah, diterapkan: r.diterapkan });
