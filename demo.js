@@ -1,10 +1,11 @@
 // Mode demo: meniru API Apps Script di dalam browser dengan data fiktif.
 // Aktif otomatis bila aplikasi belum diberi alamat API (config.js / tautan aktivasi).
-export const DEMO_TITIK = { lat: -0.8957, lon: 131.3141 };
+export const DEMO_TITIK = { lat: -6.9175, lon: 107.6191 }; // titik contoh (bukan lokasi satuan)
 const ZONA = 'Asia/Jayapura';
 
 const APEL = ['Pagi', 'Siang', 'Malam'];
-const CODES = ['H', 'T', 'TH', 'I', 'S', 'C', 'DL', 'D'];
+const CODES = ['H', 'T', 'TH', 'I', 'S', 'C', 'DL', 'DD', 'D'];
+const ARTI = { H: 'Hadir', T: 'Terlambat', TH: 'Tanpa keterangan', I: 'Izin', S: 'Sakit', C: 'Cuti', DL: 'Dinas / tugas luar', DD: 'Dinas dalam', D: 'Dispensasi' };
 const PIN = '482913';
 const PIMPINAN = { nrp: '99990001', nama: 'Mayor Czi Komandan (demo)' };
 const KOMPI_LIST = ['Ki A', 'Ki B', 'Ki C'];
@@ -20,6 +21,9 @@ const STAF = [
   { nrp: '99990002', nama: 'Lettu Czi Andika Pratama', peran: 'DANKI', kompi: 'Ki A', status: 'AKTIF' },
   { nrp: '99990003', nama: 'Kapten Czi Bima Saputro', peran: 'DANKI', kompi: 'Ki B', status: 'MENUNGGU AKTIVASI' },
 ];
+// Pasi: hanya melihat semua kompi, satu akun per jabatan
+const PASI_SLOT = ['Pasi Intel', 'Pasiops', 'Pasipers', 'Pasilog'];
+const PASI = [{ nrp: '99990004', nama: 'Kapten Czi Budi Santoso', slot: 'Pasi Intel', status: 'AKTIF' }];
 const ANGGOTA = [
   ['31190101', 'Andi Saputra', 'Prada', 'Inf', 'Ta Ton 1', 'Ki A', 'A-01', '081234500101'],
   ['31190102', 'Bayu Pratama', 'Prada', 'Inf', 'Ta Ton 1', 'Ki A', 'A-01', '081234500102'],
@@ -39,7 +43,8 @@ const st = {
   appUrl: '', titikNama: 'Lapangan Apel Batalyon', lat: DEMO_TITIK.lat, lon: DEMO_TITIK.lon,
   radius: 100, radiusAsrama: 300, akurasiMaks: 100, jadwal: { Pagi: 420, Siang: 780, Malam: 1140 },
   buka: 30, tutup: 90, toleransi: 10, batasDefault: 1290,
-  kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Naik dinas dalam', 'Persiapan naik dinas dalam', 'Istirahat dinas dalam', 'Cuti', 'Izin luar biasa'],
+  kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Cuti', 'Izin luar biasa'],
+  jenisDinas: ['Persiapan naik dinas dalam', 'Dinas dalam', 'Dinas dalam jaga gudang munisi', 'Istirahat dinas dalam'],
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -84,6 +89,25 @@ function terapkan(r) {
     if (!cur || cur === 'TH') { g[+sl.ymd.slice(8) - 1][sl.k] = kode; n++; }
   });
   return `${n} apel diisi ${kode}`;
+}
+// ---------- dinas dalam (DD: langsung tercatat) ----------
+const dinas = [];
+let dinasSeq = 1;
+function terapkanDinas(r) {
+  let n = 0, skip = 0, luar = 0;
+  slotsBetween(parseSlot(r.mulai), parseSlot(r.sampai)).forEach((sl) => {
+    if (sl.ymd.slice(0, 7) !== now().ym) { luar++; return; }
+    const g = grid[r.nrp]; if (!g) return;
+    const cur = g[+sl.ymd.slice(8) - 1][sl.k];
+    if (!cur || cur === 'TH') { g[+sl.ymd.slice(8) - 1][sl.k] = 'DD'; n++; } else skip++;
+  });
+  return `${n} apel diisi DD` + (skip ? `, ${skip} sudah terisi` : '') + (luar ? `, ${luar} di bulan lain` : '');
+}
+function dinasBaru(m, jenis, keterangan, mulai, sampai) {
+  const r = { id: `DD-DEMO-${dinasSeq++}`, dilaporkan: `${now().ymd} ${now().hm}:00`, nrp: m.nrp, nama: m.nama, pangkat: m.pangkat, jenis, keterangan, mulai, sampai, jumlah: slotsBetween(parseSlot(mulai), parseSlot(sampai)).length, status: 'TERCATAT', diterapkan: '', dibatalkanOleh: '', waktuBatal: '', alasanBatal: '' };
+  r.diterapkan = terapkanDinas(r);
+  dinas.push(r);
+  return r;
 }
 function fotoContoh(r) {
   const c = document.createElement('canvas'); c.width = 960; c.height = 720;
@@ -141,14 +165,16 @@ const kbStatus = (k) => {
   const slotNow = `${n0.ymd} ${apel0.nama}`;
   izinBaru(byNrpInit('31190520'), 'Izin ambil paket', 'Ambil paket kiriman orang tua di agen ekspedisi, kembali sebelum apel malam.', slotNow, slotNow, 'MENUNGGU');
   izinBaru(byNrpInit('31170622'), 'Izin berobat', 'Kontrol gigi di RSUD, antrean nomor 23.', slotNow, `${addDays(n0.ymd, 1)} Pagi`, 'MENUNGGU', { jarak: '5120' });
-  const c = izinBaru(byNrpInit('31180233'), 'Izin acara keluarga', 'Pernikahan kakak di Klasaman.', `${n0.ymd} Pagi`, `${n0.ymd} Pagi`, 'DISETUJUI', { oleh: 'Letda Inf Arief Wicaksono' });
+  const c = izinBaru(byNrpInit('31180233'), 'Izin acara keluarga', 'Pernikahan kakak di kampung halaman.', `${n0.ymd} Pagi`, `${n0.ymd} Pagi`, 'DISETUJUI', { oleh: 'Letda Inf Arief Wicaksono' });
   c.diterapkan = terapkan(c);
+  dinasBaru(byNrpInit('31190102'), 'Dinas dalam jaga gudang munisi', 'Jaga gudang munisi ronde 1', slotNow, `${addDays(n0.ymd, 1)} Pagi`);
   izinBaru(byNrpInit('31190101'), 'Izin beli makan', 'Beli makan di warung depan.', `${addDays(n0.ymd, -2)} Malam`, `${addDays(n0.ymd, -2)} Malam`, 'DITOLAK', { oleh: 'Letda Inf Arief Wicaksono', catatan: 'Jam makan sudah disediakan di dapur kompi.', keluar: 'Tidak' });
 }
 function byNrpInit(nrp) { return ANGGOTA.find((a) => a.nrp === nrp); }
 const akun = Object.fromEntries(ANGGOTA.map((a, i) => [a.nrp, i < 9 ? 'AKTIF' : i === 9 ? 'MENUNGGU AKTIVASI' : 'BELUM ADA']));
 akun[PIMPINAN.nrp] = 'AKTIF';
 STAF.forEach((x) => { akun[x.nrp] = x.status; });
+PASI.forEach((x) => { akun[x.nrp] = x.status; });
 const penekanan = { tanggal: n0.dmy, hari: '', apel: apel0.k > 0 ? APEL[apel0.k - 1] : 'Malam', pimpinan: PIMPINAN.nama, teks: '1. Jaga kebersihan barak dan kamar mandi, piket diperiksa pukul 16.00.\n2. Pesiar wajib lapor keluar & kembali lewat aplikasi; batas kembali 21.30.\n3. Persiapan kerja bakti hari Sabtu, bawa alat masing-masing.' };
 
 // ---------- API ----------
@@ -164,7 +190,7 @@ function titikUntuk(kompi, k) {
   else { t = TITIK[0] || { nama: st.titikNama, lat: st.lat, lon: st.lon, radius: null }; sumber = 'utama'; }
   return { nama: t.nama, lat: t.lat, lon: t.lon, radius: t.radius || st.radius, sumber };
 }
-const pub = () => ({ titikNama: st.titikNama, titikSiap: st.lat != null, radius: st.radius, jadwal: Object.fromEntries(APEL.map((a) => [a, hm(st.jadwal[a])])), buka: st.buka, tutup: st.tutup, toleransi: st.toleransi, batasDefault: hm(st.batasDefault), kategoriIzin: st.kategoriIzin });
+const pub = () => ({ titikNama: st.titikNama, titikSiap: st.lat != null, radius: st.radius, jadwal: Object.fromEntries(APEL.map((a) => [a, hm(st.jadwal[a])])), buka: st.buka, tutup: st.tutup, toleransi: st.toleransi, batasDefault: hm(st.batasDefault), kategoriIzin: st.kategoriIzin.filter((k) => !/dinas dalam/i.test(k)), jenisDinas: st.jenisDinas });
 
 const tok = (nrp) => `demo-${nrp}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}${'x'.repeat(30)}`;
 function user(token) {
@@ -173,12 +199,14 @@ function user(token) {
   if (m[1] === PIMPINAN.nrp) return { nrp: PIMPINAN.nrp, nama: PIMPINAN.nama, peran: 'PIMPINAN', kompi: '', bio: null };
   const sf = STAF.find((x) => x.nrp === m[1]);
   if (sf) return { nrp: sf.nrp, nama: sf.nama, peran: 'DANKI', kompi: sf.kompi, bio: null };
+  const ps = PASI.find((x) => x.nrp === m[1] && x.status !== 'DICABUT');
+  if (ps) return { nrp: ps.nrp, nama: ps.nama, peran: 'PASI', kompi: '', slot: ps.slot, bio: null };
   const b = byNrp(m[1]);
   return { nrp: b.nrp, nama: b.nama, peran: 'ANGGOTA', kompi: b.kompi, bio: b };
 }
 // Data diri akun di luar Biodata (pimpinan): diisi sendiri dari Profil
 const DIRI = {};
-const diriOf = (u) => (u.bio ? null : DIRI[u.nrp] || { pangkat: '', korps: '', jabatan: '', nama: u.nama });
+const diriOf = (u) => (u.bio ? null : DIRI[u.nrp] || { pangkat: '', korps: '', jabatan: u.slot || '', nama: u.nama });
 function izinOut(r) { const { foto, ...rest } = r; return { ...rest, adaFoto: true }; }
 function checkPin(pin) {
   if (!/^\d{6}$/.test(pin || '')) return 'PIN harus 6 digit angka.';
@@ -195,7 +223,7 @@ export function demoApi(action, b) {
   }
   if (action === 'aktivasi') {
     const nrp = String(b.nrp || '').trim();
-    const sf = STAF.find((x) => x.nrp === nrp && x.status !== 'DICABUT');
+    const sf = STAF.find((x) => x.nrp === nrp && x.status !== 'DICABUT') || PASI.find((x) => x.nrp === nrp && x.status !== 'DICABUT');
     if (!(byNrp(nrp) || sf) || String(b.kode || '').replace(/[^A-Za-z0-9]/g, '').length !== 8) return err('NRP atau kode aktivasi salah, atau kodenya sudah kedaluwarsa. Minta kode baru ke pimpinan.');
     const e = checkPin(b.pin); if (e) return err(e);
     akun[nrp] = 'AKTIF';
@@ -205,11 +233,13 @@ export function demoApi(action, b) {
   if (action === 'ping') return ok({ waktu: n.ymd });
   const u = user(b.token);
   if (!u) return err('SESI_HABIS');
-  const pim = u.peran === 'PIMPINAN' || u.peran === 'DANKI';
+  const pasi = u.peran === 'PASI';
+  const pim = u.peran === 'PIMPINAN' || u.peran === 'DANKI' || pasi;
   const admin = u.peran === 'PIMPINAN';
+  if (pasi && ['batalDinas', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'buatKodeStaf', 'buatKodePasi', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action)) return err('Akun Pasi hanya bisa melihat, tidak bisa mengubah atau memutuskan.');
   if (['ringkasan', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'izinList', 'buatKodeStaf', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !pim) return err('Fitur ini khusus pimpinan.');
-  if (['setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'buatKodeStaf', 'cabutAkses', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !admin) return err('Fitur ini hanya untuk pimpinan semua kompi.');
-  const boleh = (k) => admin || (u.peran === 'DANKI' && k === u.kompi);
+  if (['setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'buatKodeStaf', 'buatKodePasi', 'cabutAkses', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !admin) return err('Fitur ini hanya untuk pimpinan semua kompi.');
+  const boleh = (k) => admin || pasi || (u.peran === 'DANKI' && k === u.kompi);
   const kompiOf = (nrp) => (byNrp(nrp) || {}).kompi || '';
   const scope = u.peran === 'DANKI' ? u.kompi : String(b.kompi || '');
   const lihat = (k) => boleh(k) && (!scope || k === scope);
@@ -238,6 +268,7 @@ export function demoApi(action, b) {
         penekanan,
         titikApel: (() => { const t = titikUntuk(u.kompi, ap.k); return { nama: t.nama, radius: t.radius, lokasi: maps(t.lat, t.lon) }; })(),
         izin: izin.filter((r) => r.nrp === u.nrp && (r.status === 'MENUNGGU' || (r.status === 'DISETUJUI' && r.sampai.slice(0, 10) >= n.ymd))).slice(-3).reverse().map(izinOut),
+        dinas: dinas.filter((r) => r.nrp === u.nrp && r.status === 'TERCATAT' && r.sampai.slice(0, 10) >= n.ymd).slice(-3).reverse(),
       });
     }
     case 'absen': {
@@ -248,7 +279,7 @@ export function demoApi(action, b) {
       // demo: posisi simulasi dianggap berada di titik apel yang berlaku
       const jarak = b.simulasi ? 8 + Math.round(Math.random() * 30) : dist(lat, lon, t.lat, t.lon);
       const ex = g[n.day - 1][ap.k];
-      if (ex) return err(`Anda sudah tercatat untuk apel ${ap.nama.toLowerCase()}: ${ex}.`);
+      if (ex) return err(`Anda sudah tercatat untuk apel ${ap.nama.toLowerCase()}: ${ARTI[ex] || ex}.`);
       if (acc > st.akurasiMaks) return err(`Sinyal GPS kurang akurat (±${acc} m). Pindah ke area terbuka lalu coba lagi.`);
       if (jarak > t.radius) return err(`Anda berada di luar area apel (${jarak} m dari ${t.nama}, batas ${t.radius} m). Apel ${ap.nama.toLowerCase()} kompi Anda di ${t.nama}.`);
       const status = !ap.paksa && n.minutes > ap.jam + st.toleransi ? 'T' : 'H';
@@ -284,6 +315,7 @@ export function demoApi(action, b) {
         keberadaan: kb.filter((k) => k.nrp === u.nrp).reverse().map((k) => ({ keluar: k.keluar, jenis: k.jenis, tujuan: k.tujuan, batas: k.batas, kembali: k.kembali, status: kbStatus(k) })),
         bulanSekarang: n.ym,
         izin: izin.filter((r) => r.nrp === u.nrp).slice().reverse().map(izinOut),
+        dinas: dinas.filter((r) => r.nrp === u.nrp).slice().reverse(),
       });
     }
     case 'ubahDataDiri': {
@@ -327,13 +359,14 @@ export function demoApi(action, b) {
           izin: izin.filter((r) => r.status === 'MENUNGGU' && kompiOf(r.nrp) === k).length, verifikasi: logs.filter((l) => l.verifikasi === 'MENUNGGU' && kompiOf(l.nrp) === k).length };
       });
       return ok({
-        hariIni: n.ymd, jam: n.hm, bulanCocok: true, apel, apelAktif: ap.nama, apelFokus: ap.nama, peran: u.peran, kompi: scope, kompiList: admin ? KOMPI_LIST : [u.kompi], perKompi,
+        hariIni: n.ymd, jam: n.hm, bulanCocok: true, apel, apelAktif: ap.nama, apelFokus: ap.nama, peran: u.peran, hanyaLihat: pasi, kompi: scope, kompiList: admin || pasi ? KOMPI_LIST : [u.kompi], perKompi,
         belum: anggota.filter((m) => !grid[m.nrp][n.day - 1][ap.k]).map((m) => {
           const iz = izinNow(m.nrp);
           return { nama: m.nama, pangkat: m.pangkat, nrp: m.nrp, kompi: m.kompi, apel: ap.nama, ...(iz ? { izin: iz.status === 'MENUNGGU' ? 'izin diajukan' : 'izin disetujui' } : {}) };
         }),
         izinMenunggu: izin.filter((r) => r.status === 'MENUNGGU' && lihat(kompiOf(r.nrp))).slice().reverse().map((r) => ({ ...izinOut(r), kompi: kompiOf(r.nrp) })),
         verifikasi: logs.filter((l) => l.verifikasi === 'MENUNGGU' && lihat(kompiOf(l.nrp))).slice().reverse().map((l) => ({ ...l, kompi: kompiOf(l.nrp) })),
+        dinas: dinas.filter((r) => r.status === 'TERCATAT' && r.sampai.slice(0, 10) >= n.ymd && lihat(kompiOf(r.nrp))).slice().reverse().map((r) => ({ ...r, kompi: kompiOf(r.nrp) })),
         diLuar: kb.filter((k) => !k.kembali && lihat(kompiOf(k.nrp))).map((k) => { const m = byNrp(k.nrp); return { kbRow: k.kbRow, nama: m.nama, nrp: m.nrp, pangkat: m.pangkat, kompi: m.kompi, keluar: k.keluar, jenis: k.jenis, tujuan: k.tujuan, lokasi: k.lokasi, hp: m.hp, batas: k.batas, status: kbStatus(k), diizinkan: k.diizinkan }; }),
       });
     }
@@ -358,7 +391,7 @@ export function demoApi(action, b) {
       return ok({
         anggota: ANGGOTA.filter((m) => boleh(m.kompi)).map((m, i) => ({ nrp: m.nrp, nama: m.nama, pangkat: m.pangkat, kompi: m.kompi, peleton: m.kompi, statusPersonel: 'Aktif', akun: akun[m.nrp], peran: akun[m.nrp] === 'BELUM ADA' ? '' : 'ANGGOTA', loginTerakhir: akun[m.nrp] === 'AKTIF' ? `${pad(n.day)}/${n.ym.slice(5)} ${pad(6 + (i % 5))}:${pad((i * 7) % 60)}` : '' })),
         kompiList: admin ? KOMPI_LIST : [u.kompi], maxPerKompi: 2,
-        ...(admin ? { staf: [{ nrp: PIMPINAN.nrp, nama: PIMPINAN.nama, peran: 'PIMPINAN', kompi: '', status: 'AKTIF', loginTerakhir: '' }, ...STAF.filter((x) => x.status !== 'DICABUT').map((x) => ({ ...x, status: akun[x.nrp], loginTerakhir: '' }))] } : {}),
+        ...(admin ? { maxPimpinan: 3, pasi: PASI_SLOT.map((slot) => { const x = PASI.find((y) => y.slot === slot && y.status !== 'DICABUT'); return { slot, akun: x ? { nrp: x.nrp, nama: x.nama, status: akun[x.nrp], loginTerakhir: '' } : null }; }), staf: [{ nrp: PIMPINAN.nrp, nama: PIMPINAN.nama, peran: 'PIMPINAN', kompi: '', status: 'AKTIF', loginTerakhir: '' }, ...STAF.filter((x) => x.status !== 'DICABUT').map((x) => ({ ...x, status: akun[x.nrp], loginTerakhir: '' }))] } : {}),
       });
     case 'buatKodeStaf': {
       const k = String(b.kompi || '').split('/')[0].trim();
@@ -377,9 +410,26 @@ export function demoApi(action, b) {
       const base = st.appUrl || location.href.replace(/[#?].*$/, '');
       return ok({ nrp, nama, kompi: k, kode, berlakuHingga: '3 hari lagi', link: `${base}#aktivasi?nrp=${nrp}&kode=${kode}` });
     }
+    case 'buatKodePasi': {
+      const slot = String(b.slot || '');
+      if (!PASI_SLOT.includes(slot)) return err('Pilih jabatan: ' + PASI_SLOT.join(', ') + '.');
+      const nrp = String(b.nrp || '').trim();
+      if (!/^[0-9A-Za-z./-]{4,30}$/.test(nrp)) return err('NRP tidak valid.');
+      const m = byNrp(nrp);
+      const nama = m ? `${m.pangkat} ${m.nama}` : String(b.nama || '').trim();
+      if (nama.length < 3) return err('Tulis pangkat dan nama ' + slot + '.');
+      if (PASI.some((x) => x.slot === slot && x.nrp !== nrp && x.status !== 'DICABUT')) return err('Slot ' + slot + ' sudah terisi. Cabut akun lamanya dulu.');
+      let x = PASI.find((y) => y.nrp === nrp);
+      if (!x) { x = { nrp, nama, slot }; PASI.push(x); }
+      x.status = 'MENUNGGU AKTIVASI'; x.slot = slot; akun[nrp] = 'MENUNGGU AKTIVASI';
+      const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      const kode = Array.from({ length: 8 }, () => A[Math.floor(Math.random() * A.length)]).join('');
+      const base = st.appUrl || location.href.replace(/[#?].*$/, '');
+      return ok({ nrp, nama, pasi: slot, kode, berlakuHingga: '3 hari lagi', link: `${base}#aktivasi?nrp=${nrp}&kode=${kode}` });
+    }
     case 'cabutAkses': {
-      const x = STAF.find((y) => y.nrp === String(b.nrp));
-      if (!x) return err('Hanya akun pimpinan kompi yang bisa dicabut dari aplikasi.');
+      const x = STAF.find((y) => y.nrp === String(b.nrp)) || PASI.find((y) => y.nrp === String(b.nrp));
+      if (!x) return err('Hanya akun pimpinan kompi dan Pasi yang bisa dicabut dari aplikasi.');
       x.status = 'DICABUT'; akun[x.nrp] = 'DICABUT';
       return ok({ ok: true });
     }
@@ -439,6 +489,7 @@ export function demoApi(action, b) {
       for (const k of Object.keys(d)) {
         const v = d[k];
         if (k === 'kategori_izin') { const it = String(v).split(/[;\n]/).map((x) => x.trim()).filter(Boolean); if (!it.length) return err('Kategori izin harus 1 sampai 30 baris.'); st.kategoriIzin = it; continue; }
+        if (k === 'jenis_dinas') { const it = String(v).split(/[;\n]/).map((x) => x.trim()).filter(Boolean); if (!it.length) return err('Jenis dinas dalam harus 1 sampai 30 baris.'); st.jenisDinas = it; continue; }
         if (k === 'app_url') { if (!/^https:\/\//.test(v)) return err('Alamat aplikasi harus berupa tautan https:// yang valid.'); st.appUrl = String(v); continue; }
         if (/^jam_|batas_kembali/.test(k)) { const m = parseHM(v); if (m == null) return err(`Format jam salah untuk ${k} (HH:MM).`); if (k === 'batas_kembali_default') st.batasDefault = m; else st.jadwal[k === 'jam_pagi' ? 'Pagi' : k === 'jam_siang' ? 'Siang' : 'Malam'] = m; continue; }
         const map = { radius_m: 'radius', radius_asrama_m: 'radiusAsrama', akurasi_maks_m: 'akurasiMaks', buka_menit_sebelum: 'buka', tutup_menit_sesudah: 'tutup', toleransi_menit: 'toleransi' };
@@ -471,6 +522,36 @@ export function demoApi(action, b) {
       const r = izinBaru(u.bio, b.kategori, String(b.keterangan).trim(), b.mulai, b.sampai, 'MENUNGGU', { diajukan: `${n.ymd} ${n.hm}:00`, keluar, foto: b.foto, lokasi: maps(+b.lat, +b.lon), jarak: String(dist(+b.lat, +b.lon, st.lat, st.lon)) });
       return ok({ id: r.id, status: 'MENUNGGU', jumlah: +r.jumlah, keluar });
     }
+    case 'laporDinas': {
+      if (!u.bio || !grid[u.nrp]) return err('Nama Anda tidak ditemukan di Biodata/Absensi. Hubungi pimpinan.');
+      if (!st.jenisDinas.includes(b.jenis)) return err('Pilih jenis dinas dalam.');
+      const a = parseSlot(b.mulai), z = parseSlot(b.sampai);
+      if (!a || !z) return err('Pilih apel mulai dan sampai.');
+      if (cmpSlot(z, a) < 0) return err('Apel "sampai" tidak boleh sebelum apel "mulai".');
+      if (a.ymd < n.ymd || a.ymd > addDays(n.ymd, 7)) return err('Dinas dalam bisa dilaporkan untuk apel hari ini sampai 7 hari ke depan.');
+      if (slotsBetween(a, z).length > 21) return err('Lapor dinas dalam paling lama 7 hari sekaligus.');
+      if (dinas.some((r) => r.nrp === u.nrp && r.status === 'TERCATAT' && cmpSlot(parseSlot(r.mulai), z) <= 0 && cmpSlot(a, parseSlot(r.sampai)) <= 0)) return err('Sudah ada laporan dinas dalam Anda di rentang itu. Batalkan yang lama dulu bila ingin mengubah.');
+      const r = dinasBaru({ nrp: u.nrp, nama: u.nama, pangkat: u.bio.pangkat || '' }, b.jenis, String(b.keterangan || '').trim().slice(0, 200), b.mulai, b.sampai);
+      return ok({ id: r.id, status: r.status, jumlah: r.jumlah, diterapkan: r.diterapkan });
+    }
+    case 'batalDinas': {
+      const r = dinas.find((x) => x.id === b.id);
+      if (!r) return err('Data dinas dalam tidak ditemukan.');
+      const sendiri = r.nrp === u.nrp;
+      if (!sendiri) {
+        if (!pim) return err('Data dinas dalam tidak ditemukan.');
+        if (!boleh(kompiOf(r.nrp))) return bukan();
+        if (String(b.alasan || '').trim().length < 3) return err('Tulis alasan pembatalan.');
+      }
+      if (r.status !== 'TERCATAT') return err('Laporan ini sudah dibatalkan.');
+      let n2 = 0;
+      slotsBetween(parseSlot(r.mulai), parseSlot(r.sampai)).forEach((sl) => {
+        if (sl.ymd.slice(0, 7) !== n.ym) return;
+        const g = grid[r.nrp]; if (g && g[+sl.ymd.slice(8) - 1][sl.k] === 'DD') { g[+sl.ymd.slice(8) - 1][sl.k] = ''; n2++; }
+      });
+      Object.assign(r, { status: 'DIBATALKAN', dibatalkanOleh: u.nama, waktuBatal: `${n.ymd} ${n.hm}:00`, alasanBatal: String(b.alasan || '').trim() });
+      return ok({ ok: true, dikosongkan: n2 });
+    }
     case 'batalkanIzin': {
       const r = izin.find((x) => x.id === b.id && x.nrp === u.nrp);
       if (!r) return err('Data izin tidak ditemukan.');
@@ -502,7 +583,7 @@ export function demoApi(action, b) {
         org[r.nrp] = org[r.nrp] || { nrp: r.nrp, nama: r.nama, pangkat: r.pangkat, kompi: kompiOf(r.nrp), n: 0 }; org[r.nrp].n++;
       });
       const byN = (x, y) => y.n - x.n;
-      return ok({ bulan: n.ym, kompi: scope, kompiList: admin ? KOMPI_LIST : [u.kompi], rekap: Object.entries(rek).map(([kategori, c]) => ({ kategori, n: c })).sort(byN), perAnggota: Object.values(org).sort(byN), list: rows.slice().reverse().map((r) => ({ ...izinOut(r), kompi: kompiOf(r.nrp) })) });
+      return ok({ bulan: n.ym, kompi: scope, hanyaLihat: pasi, kompiList: admin || pasi ? KOMPI_LIST : [u.kompi], rekap: Object.entries(rek).map(([kategori, c]) => ({ kategori, n: c })).sort(byN), perAnggota: Object.values(org).sort(byN), list: rows.slice().reverse().map((r) => ({ ...izinOut(r), kompi: kompiOf(r.nrp) })) });
     }
   }
   return err('Aksi tidak dikenal.');

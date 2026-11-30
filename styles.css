@@ -108,6 +108,8 @@ p { margin: 0 0 .6em; }
 .code.H { background: var(--good-bg); color: var(--good-text); } .code.T { background: var(--warn-bg); color: var(--warn-text); }
 .code.TH { background: var(--crit-bg); color: var(--crit-text); }
 .code.I, .code.S, .code.C, .code.DL, .code.D { background: var(--info-bg); color: var(--info-text); }
+/* v1.5: dinas dalam (DD) — ungu, beda dari izin */
+.code.DD, .badge.dd { background: #ece4fa; color: #5b3a9e; }
 .result { text-align: center; padding: 10px 0 4px; }
 .result .big { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 10px; }
 .result .big.H { background: var(--good-bg); color: var(--good-text); } .result .big.T { background: var(--warn-bg); color: var(--warn-text); }
