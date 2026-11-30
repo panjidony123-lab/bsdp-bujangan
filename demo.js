@@ -111,6 +111,31 @@ function dinasBaru(m, jenis, keterangan, mulai, sampai) {
   dinas.push(r);
   return r;
 }
+// ---------- dinas luar (DL: berjalan sampai diakhiri) ----------
+const dinasLuar = [];
+let dlSeq = 1;
+const akhirBulan = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+function terapkanDL(r) {
+  const n = now(), g = grid[r.nrp]; let c = 0;
+  if (!g) return '0 apel diisi DL';
+  const ujung = r.sampai ? parseSlot(r.sampai) : { ymd: akhirBulan(n.ym), k: 2 };
+  slotsBetween(parseSlot(r.mulai), ujung).forEach((sl) => {
+    if (sl.ymd.slice(0, 7) !== n.ym) return;
+    const cur = g[+sl.ymd.slice(8) - 1][sl.k];
+    if (!cur || cur === 'TH') { g[+sl.ymd.slice(8) - 1][sl.k] = 'DL'; c++; }
+  });
+  return `${c} apel diisi DL (berlanjut otomatis sampai diakhiri)`;
+}
+function kosongkanDL(r, setelah) {
+  const n = now(), g = grid[r.nrp]; let c = 0;
+  if (!g) return 0;
+  slotsBetween(parseSlot(r.mulai), { ymd: akhirBulan(n.ym), k: 2 }).forEach((sl) => {
+    if (sl.ymd.slice(0, 7) !== n.ym || (setelah && cmpSlot(sl, setelah) <= 0)) return;
+    if (g[+sl.ymd.slice(8) - 1][sl.k] === 'DL') { g[+sl.ymd.slice(8) - 1][sl.k] = ''; c++; }
+  });
+  return c;
+}
+const dlOut = (r) => ({ ...r, hari: r.status === 'BERJALAN' ? Math.max(1, Math.round((Date.parse(now().ymd) - Date.parse(r.mulai.slice(0, 10))) / 864e5) + 1) : '' });
 function fotoContoh(r) {
   const c = document.createElement('canvas'); c.width = 960; c.height = 720;
   const g = c.getContext('2d');
@@ -169,6 +194,8 @@ const kbStatus = (k) => {
   izinBaru(byNrpInit('31170622'), 'Izin berobat', 'Kontrol gigi di RSUD, antrean nomor 23.', slotNow, `${addDays(n0.ymd, 1)} Pagi`, 'MENUNGGU', { jarak: '5120' });
   const c = izinBaru(byNrpInit('31180233'), 'Izin acara keluarga', 'Pernikahan kakak di kampung halaman.', `${n0.ymd} Pagi`, `${n0.ymd} Pagi`, 'DISETUJUI', { oleh: 'Letda Inf Arief Wicaksono' });
   c.diterapkan = terapkan(c);
+ dinasLuar.push({ id: `DL-DEMO-${dlSeq++}`, dilaporkan: `${addDays(n0.ymd, -3)} 05:10:00`, nrp: '31160418', nama: byNrpInit('31160418') ? byNrpInit('31160418').nama : 'Anggota', pangkat: byNrpInit('31160418') ? byNrpInit('31160418').pangkat : '', keterangan: 'Jayapura, ambil materiil di gudang Kodam', mulai: `${addDays(n0.ymd, -3)} Pagi`, sampai: '', status: 'BERJALAN', diakhiriOleh: '', waktuAkhir: '', dibatalkanOleh: '', alasanBatal: '' });
+  terapkanDL(dinasLuar[0]);
   dinasBaru(byNrpInit('31190102'), 'Dinas dalam jaga gudang munisi', 'Jaga gudang munisi ronde 1', slotNow, `${addDays(n0.ymd, 1)} Pagi`);
   izinBaru(byNrpInit('31190101'), 'Izin beli makan', 'Beli makan di warung depan.', `${addDays(n0.ymd, -2)} Malam`, `${addDays(n0.ymd, -2)} Malam`, 'DITOLAK', { oleh: 'Letda Inf Arief Wicaksono', catatan: 'Jam makan sudah disediakan di dapur kompi.', keluar: 'Tidak' });
 }
@@ -238,7 +265,7 @@ export function demoApi(action, b) {
   const pasi = u.peran === 'PASI';
   const pim = u.peran === 'PIMPINAN' || u.peran === 'DANKI' || pasi;
   const admin = u.peran === 'PIMPINAN';
-  if (pasi && ['batalDinas', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'buatKodeStaf', 'buatKodePasi', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action)) return err('Akun Pasi hanya bisa melihat, tidak bisa mengubah atau memutuskan.');
+  if (pasi && ['batalDinas', 'laporDinasLuar', 'akhiriDinasLuar', 'batalDinasLuar', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'buatKodeStaf', 'buatKodePasi', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action)) return err('Akun Pasi hanya bisa melihat, tidak bisa mengubah atau memutuskan.');
   if (['ringkasan', 'verifikasi', 'konfirmasiKeluar', 'akunList', 'buatKode', 'setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'putusIzin', 'izinList', 'buatKodeStaf', 'cabutAkses', 'titikInfo', 'pilihTitik', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !pim) return err('Fitur ini khusus pimpinan.');
   if (['setTitik', 'setelan', 'simpanSetelan', 'mulaiBulanBaru', 'buatKodeStaf', 'buatKodePasi', 'cabutAkses', 'simpanTitik', 'hapusTitik', 'utamakanTitik'].includes(action) && !admin) return err('Fitur ini hanya untuk pimpinan semua kompi.');
   const boleh = (k) => admin || pasi || (u.peran === 'DANKI' && k === u.kompi);
@@ -271,6 +298,7 @@ export function demoApi(action, b) {
         titikApel: (() => { const t = titikUntuk(u.kompi, ap.k); return { nama: t.nama, radius: t.radius, lokasi: maps(t.lat, t.lon) }; })(),
         izin: izin.filter((r) => r.nrp === u.nrp && (r.status === 'MENUNGGU' || (r.status === 'DISETUJUI' && r.sampai.slice(0, 10) >= n.ymd))).slice(-3).reverse().map(izinOut),
         dinas: dinas.filter((r) => r.nrp === u.nrp && r.status === 'TERCATAT' && r.sampai.slice(0, 10) >= n.ymd).slice(-3).reverse(),
+        dinasLuar: (() => { const x = dinasLuar.find((r) => r.nrp === u.nrp && r.status === 'BERJALAN'); return x ? dlOut(x) : null; })(),
       });
     }
     case 'absen': {
@@ -318,6 +346,7 @@ export function demoApi(action, b) {
         bulanSekarang: n.ym,
         izin: izin.filter((r) => r.nrp === u.nrp).slice().reverse().map(izinOut),
         dinas: dinas.filter((r) => r.nrp === u.nrp).slice().reverse(),
+        dinasLuar: dinasLuar.filter((r) => r.nrp === u.nrp).slice().reverse().map(dlOut),
       });
     }
     case 'ubahDataDiri': {
@@ -369,6 +398,7 @@ export function demoApi(action, b) {
         izinMenunggu: izin.filter((r) => r.status === 'MENUNGGU' && lihat(kompiOf(r.nrp))).slice().reverse().map((r) => ({ ...izinOut(r), kompi: kompiOf(r.nrp) })),
         verifikasi: logs.filter((l) => l.verifikasi === 'MENUNGGU' && lihat(kompiOf(l.nrp))).slice().reverse().map((l) => ({ ...l, kompi: kompiOf(l.nrp) })),
         dinas: dinas.filter((r) => r.status === 'TERCATAT' && r.sampai.slice(0, 10) >= n.ymd && lihat(kompiOf(r.nrp))).slice().reverse().map((r) => ({ ...r, kompi: kompiOf(r.nrp) })),
+        dinasLuar: dinasLuar.filter((r) => r.status === 'BERJALAN' && lihat(kompiOf(r.nrp))).slice().reverse().map((r) => ({ ...dlOut(r), kompi: kompiOf(r.nrp) })),
         diLuar: kb.filter((k) => !k.kembali && lihat(kompiOf(k.nrp))).map((k) => { const m = byNrp(k.nrp); return { kbRow: k.kbRow, nama: m.nama, nrp: m.nrp, pangkat: m.pangkat, kompi: m.kompi, keluar: k.keluar, jenis: k.jenis, tujuan: k.tujuan, lokasi: k.lokasi, hp: m.hp, batas: k.batas, status: kbStatus(k), diizinkan: k.diizinkan }; }),
       });
     }
@@ -538,6 +568,40 @@ export function demoApi(action, b) {
       if (dinas.some((r) => r.nrp === u.nrp && r.status === 'TERCATAT' && cmpSlot(parseSlot(r.mulai), z) <= 0 && cmpSlot(a, parseSlot(r.sampai)) <= 0)) return err('Sudah ada laporan dinas dalam Anda di rentang itu. Batalkan yang lama dulu bila ingin mengubah.');
       const r = dinasBaru({ nrp: u.nrp, nama: u.nama, pangkat: u.bio.pangkat || '' }, b.jenis, String(b.keterangan || '').trim().slice(0, 200), b.mulai, b.sampai);
       return ok({ id: r.id, status: r.status, jumlah: r.jumlah, diterapkan: r.diterapkan });
+    }
+    case 'laporDinasLuar': {
+      if (!u.bio || !grid[u.nrp]) return err('Nama Anda tidak ditemukan di Biodata/Absensi. Hubungi pimpinan.');
+      const ket = String(b.keterangan || '').trim().slice(0, 200);
+      if (ket.length < 5) return err('Tulis tempat dan tugas dinas luar (minimal 5 huruf).');
+      const a = parseSlot(b.mulai);
+      if (!a) return err('Pilih apel mulai.');
+      if (a.ymd < addDays(n.ymd, -7) || a.ymd > addDays(n.ymd, 7)) return err('Apel mulai dinas luar paling jauh 7 hari ke belakang atau ke depan.');
+      if (dinasLuar.some((r) => r.nrp === u.nrp && r.status === 'BERJALAN')) return err('Anda masih tercatat dinas luar. Akhiri dulu yang lama dengan "Saya sudah kembali".');
+      const r = { id: `DL-DEMO-${dlSeq++}`, dilaporkan: `${n.ymd} ${n.hm}:00`, nrp: u.nrp, nama: u.nama, pangkat: u.bio.pangkat || '', keterangan: ket, mulai: b.mulai, sampai: '', status: 'BERJALAN', diakhiriOleh: '', waktuAkhir: '', dibatalkanOleh: '', alasanBatal: '' };
+      const diterapkan = terapkanDL(r);
+      dinasLuar.push(r);
+      return ok({ id: r.id, status: r.status, diterapkan });
+    }
+    case 'akhiriDinasLuar': {
+      const r = dinasLuar.find((x) => x.id === b.id);
+      if (!r) return err('Data dinas luar tidak ditemukan.');
+      if (r.nrp !== u.nrp) { if (!pim) return err('Data dinas luar tidak ditemukan.'); if (!boleh(kompiOf(r.nrp))) return bukan(); }
+      else if (b.lat != null && dist(b.lat, b.lon, DEMO_TITIK.lat, DEMO_TITIK.lon) > st.radiusAsrama) return err('Akhiri dinas luar hanya bisa di area asrama. Tekan lagi setelah tiba.');
+      if (r.status !== 'BERJALAN') return err('Dinas luar ini sudah diakhiri.');
+      let akhir = null;
+      slotsBetween(parseSlot(r.mulai), { ymd: n.ymd, k: 2 }).forEach((sl) => { if (sl.ymd < n.ymd || st.jadwal[APEL[sl.k]] <= n.minutes) akhir = sl; });
+      const c = kosongkanDL(r, akhir);
+      Object.assign(r, akhir ? { status: 'SELESAI', sampai: `${akhir.ymd} ${APEL[akhir.k]}`, diakhiriOleh: u.nama, waktuAkhir: `${n.ymd} ${n.hm}:00` } : { status: 'DIBATALKAN', dibatalkanOleh: u.nama, alasanBatal: 'Diakhiri sebelum apel pertama' });
+      return ok({ status: r.status, sampai: r.sampai, dikosongkan: c });
+    }
+    case 'batalDinasLuar': {
+      const r = dinasLuar.find((x) => x.id === b.id);
+      if (!r) return err('Data dinas luar tidak ditemukan.');
+      if (r.nrp !== u.nrp) { if (!pim) return err('Data dinas luar tidak ditemukan.'); if (!boleh(kompiOf(r.nrp))) return bukan(); if (String(b.alasan || '').trim().length < 3) return err('Tulis alasan pembatalan.'); }
+      if (r.status !== 'BERJALAN') return err('Dinas luar ini sudah diakhiri.');
+      const c = kosongkanDL(r, null);
+      Object.assign(r, { status: 'DIBATALKAN', dibatalkanOleh: u.nama, alasanBatal: String(b.alasan || '').trim() || 'Dibatalkan pelapor' });
+      return ok({ ok: true, dikosongkan: c });
     }
     case 'batalDinas': {
       const r = dinas.find((x) => x.id === b.id);

@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const menuPantau = (peran) => (peran === 'DANKI' ? 'Kompi' : peran === 'PASI' ? 'Pantau' : 'Pimpinan');
 const CFG = window.BSDP_CONFIG || {};
 
@@ -267,6 +267,7 @@ function Beranda({ me, reloadMe }) {
   const [keluar, setKeluar] = useState(false);
   const [izinOpen, setIzinOpen] = useState(false);
   const [dinasOpen, setDinasOpen] = useState(false);
+  const [dlOpen, setDlOpen] = useState(false);
   useEffect(() => { const i = setInterval(reloadMe, 60000); return () => clearInterval(i); }, []);
   if (!d) return html`<div class="card"><div class="card-b stack"><div class="skeleton"></div><div class="skeleton" style=${{ width: '70%' }}></div></div></div>`;
   const ap = d.apelSekarang;
@@ -364,6 +365,14 @@ function Beranda({ me, reloadMe }) {
         </div>`
       : null}
 
+    ${d.bio
+      ? html`<div class="card"><div class="card-h"><span class="label">Dinas luar</span>${d.dinasLuar ? null : html`<button class="btn sm" onClick=${() => setDlOpen(true)}><${Icon} n="pin" s=${16} /> Lapor dinas luar</button>`}</div>
+          ${d.dinasLuar
+            ? html`<ul class="list"><${DLItem} x=${d.dinasLuar} hariIni=${d.hariIni} onDone=${reloadMe} /></ul>`
+            : html`<div class="card-b small muted">Ditugaskan ke luar kota dan belum tahu kapan kembali? Laporkan di sini. Setiap apel tercatat <b>DL</b> sampai Anda kembali.</div>`}
+        </div>`
+      : null}
+
     ${d.penekanan
       ? html`<div class="card"><div class="card-h"><span class="label">Penekanan apel terakhir</span><span class="small muted">${d.penekanan.hari ? d.penekanan.hari + ', ' : ''}${d.penekanan.tanggal} · ${d.penekanan.apel}</span></div>
           <div class="card-b"><p style=${{ whiteSpace: 'pre-wrap', margin: 0 }}>${d.penekanan.teks}</p>${d.penekanan.pimpinan ? html`<div class="cell-sub mt">— ${d.penekanan.pimpinan}</div>` : null}</div></div>`
@@ -380,6 +389,7 @@ function Beranda({ me, reloadMe }) {
     ${keluar ? html`<${KeluarForm} setelan=${d.setelan} hariIni=${d.hariIni} onClose=${() => setKeluar(false)} onDone=${() => { setKeluar(false); reloadMe(); }} />` : null}
     ${izinOpen ? html`<${IzinForm} me=${d} onClose=${() => setIzinOpen(false)} onDone=${() => { setIzinOpen(false); reloadMe(); }} />` : null}
     ${dinasOpen ? html`<${DinasForm} me=${d} onClose=${() => setDinasOpen(false)} onDone=${() => { setDinasOpen(false); reloadMe(); }} />` : null}
+    ${dlOpen ? html`<${DinasLuarForm} me=${d} onClose=${() => setDlOpen(false)} onDone=${() => { setDlOpen(false); reloadMe(); }} />` : null}
   `;
 }
 
@@ -448,6 +458,7 @@ function Riwayat() {
     <div class="card"><div class="card-h"><span class="label">Dinas dalam saya</span></div>
       ${r.dinas && r.dinas.length ? html`<ul class="list">${r.dinas.map((x) => html`<${DinasItem} key=${x.id} x=${x} riwayat />`)}</ul>` : html`<div class="empty">Belum ada laporan dinas dalam.</div>`}
     </div>
+    ${r.dinasLuar && r.dinasLuar.length ? html`<div class="card"><div class="card-h"><span class="label">Dinas luar saya</span></div><ul class="list">${r.dinasLuar.map((x) => html`<${DLItem} key=${x.id} x=${x} riwayat />`)}</ul></div>` : null}
     <div class="card"><div class="card-h"><span class="label">Keluar / masuk asrama</span></div>
       ${r.keberadaan.length ? html`<ul class="list">${r.keberadaan.map((k, i) => html`<li key=${i}><div class="row between"><span class="cell-main">${k.jenis} — ${k.tujuan}</span>${statusBadge(k.status)}</div><div class="cell-sub">Keluar ${k.keluar} · batas ${k.batas}${k.kembali ? ' · kembali ' + k.kembali : ''}</div></li>`)}</ul>` : html`<div class="empty">Belum ada catatan.</div>`}
     </div>`;
@@ -478,10 +489,10 @@ function liburNama(st, ymd) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0 ? 'Minggu' : '';
 }
 const apelAda = (st, ymd, k) => !liburNama(st, ymd) || ((st && st.apelLibur) || ['Malam']).includes(APEL3[k]);
-function slotList(hariIni, jadwal, days, st) {
+function slotList(hariIni, jadwal, days, st, dari) {
   const out = [];
   for (let d = 0; d < days; d++) {
-    const ymd = addDays(hariIni, d);
+    const ymd = addDays(dari || hariIni, d);
     const lb = liburNama(st, ymd);
     APEL3.forEach((a, k) => out.push({ i: d * 3 + k, v: `${ymd} ${a}`, ymd, ada: apelAda(st, ymd, k), label: `${namaHari(ymd, hariIni)}${lb && lb !== 'Minggu' ? ' (' + lb + ')' : ''} · ${a}${jadwal && jadwal[a] ? ' (' + jadwal[a] + ')' : ''}` }));
   }
@@ -758,6 +769,76 @@ function DinasItem({ x, hariIni, staf, lihat, riwayat, onDone }) {
   </li>`;
 }
 
+// ---------------- Dinas luar (kode DL: selesai belum pasti, diakhiri sendiri saat kembali) ----------------
+function DinasLuarForm({ me, onClose, onDone }) {
+  const d = me;
+  const slots = useMemo(() => slotList(d.hariIni, d.setelan.jadwal, 15, d.setelan, addDays(d.hariIni, -7)), [d.hariIni]);
+  const def = majuAda(slots, d.apelSekarang ? `${d.hariIni} ${d.apelSekarang.nama}` : d.apelBerikut ? `${d.hariIni} ${d.apelBerikut.nama}` : `${addDays(d.hariIni, 1)} Pagi`);
+  const [f, setF] = useState({ keterangan: '', mulai: def });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const kirim = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    if (f.keterangan.trim().length < 5) return setErr('Tulis tempat dan tugas dinas luar.');
+    setBusy(true);
+    try {
+      let pos = {};
+      try { pos = await getPosition(); } catch (_) { pos = {}; }
+      const r = await api('laporDinasLuar', { keterangan: f.keterangan.trim(), mulai: f.mulai, ...pos });
+      toast(`Dinas luar tercatat · ${r.diterapkan}`);
+      onDone();
+    } catch (ex) { setErr(ex.message); }
+    finally { setBusy(false); }
+  };
+  return html`<${Modal} title="Lapor dinas luar" onClose=${onClose}>
+    <form class="stack" onSubmit=${kirim}>
+      ${err ? html`<${Alert} t="crit">${err}<//>` : null}
+      <${Alert}>Untuk dinas atau tugas di luar kota yang <b>belum pasti selesainya</b>. Setiap apel otomatis tercatat <b>DL</b> sampai Anda menekan <b>Saya sudah kembali</b>.<//>
+      <label class="field"><span>Tempat & tugas</span><textarea class="input" rows="3" maxlength="200" value=${f.keterangan} onInput=${(e) => setF({ ...f, keterangan: e.target.value })} placeholder="mis. Jayapura, ambil materiil di gudang Kodam (Sprin No. …)"></textarea></label>
+      <label class="field"><span>Mulai apel (apel pertama yang ditinggalkan)</span><select class="input" value=${f.mulai} onChange=${(e) => setF({ ...f, mulai: e.target.value })}>${slots.filter((x) => x.ada).map((x) => html`<option key=${x.v} value=${x.v}>${x.label}</option>`)}</select></label>
+      <div class="hint">Lupa lapor saat berangkat? Pilih tanggal berangkat (paling jauh 7 hari ke belakang).</div>
+      <button class="btn primary block" type="submit" disabled=${busy}>${busy ? html`<${Spinner} /> Menyimpan…` : html`<${Icon} n="pin" /> Laporkan dinas luar`}</button>
+    </form>
+  <//>`;
+}
+
+function DLItem({ x, hariIni, staf, lihat, riwayat, onDone }) {
+  const [alasan, setAlasan] = useState(false);
+  const aktif = x.status === 'BERJALAN';
+  const hasil = (r) => (r.sampai ? `dinas luar selesai, DL sampai ${fmtSlot(r.sampai, hariIni)} · ${r.dikosongkan} apel dikosongkan` : 'dinas luar dibatalkan (belum ada apel terlewat)');
+  const kembali = async () => {
+    if (!(await ask('Anda sudah tiba kembali di asrama? Apel yang belum dimulai dikosongkan dan Anda absen seperti biasa.', 'Ya, saya sudah kembali'))) return;
+    try {
+      const pos = await getPosition();
+      const r = await api('akhiriDinasLuar', { id: x.id, ...pos });
+      toast(hasil(r)[0].toUpperCase() + hasil(r).slice(1));
+      onDone && onDone();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  const akhiri = async () => {
+    if (!(await ask(`Akhiri dinas luar ${x.nama}? Apel yang belum dimulai dikosongkan.`, 'Akhiri dinas luar'))) return;
+    try { const r = await api('akhiriDinasLuar', { id: x.id }); toast(`${x.nama}: ${hasil(r)}`); onDone && onDone(); } catch (e) { toast(e.message, 'err'); }
+  };
+  const batal = async (teks = '') => {
+    if (!staf && !(await ask('Batalkan laporan dinas luar ini? Semua apel DL dari laporan ini dikosongkan.', 'Ya, batalkan', true))) return;
+    try { const r = await api('batalDinasLuar', { id: x.id, alasan: teks }); toast(`${staf ? x.nama + ': ' : ''}dinas luar dibatalkan · ${r.dikosongkan} apel dikosongkan`); setAlasan(false); onDone && onDone(); } catch (e) { toast(e.message, 'err'); }
+  };
+  const badge = aktif ? html`<span class="badge info">Dinas luar${x.hari ? ' · hari ke-' + x.hari : ''}</span>` : x.status === 'SELESAI' ? html`<span class="badge good">Selesai</span>` : html`<span class="badge">Dibatalkan</span>`;
+  return html`<li>
+    <div class="row between"><span class="cell-main">${staf ? `${x.pangkat} ${x.nama}` : 'Dinas luar'}</span>${badge}</div>
+    ${staf ? html`<div class="mt"><${KompiTag} k=${x.kompi} /></div>` : null}
+    <p class="ket">${x.keterangan}</p>
+    <div class="cell-sub">Sejak ${fmtSlot(x.mulai, hariIni)}${x.sampai ? ' · DL sampai ' + fmtSlot(x.sampai, hariIni) : aktif ? ' · belum ditentukan' : ''}</div>
+    ${x.diakhiriOleh ? html`<div class="cell-sub">Diakhiri ${x.diakhiriOleh}${x.waktuAkhir ? ' · ' + String(x.waktuAkhir).slice(0, 16) : ''}</div>` : null}
+    ${x.status === 'DIBATALKAN' && x.dibatalkanOleh ? html`<div class="cell-sub">Dibatalkan ${x.dibatalkanOleh}${x.alasanBatal ? ': ' + x.alasanBatal : ''}</div>` : null}
+    ${aktif && !riwayat && !lihat ? (staf
+      ? html`<div class="row mt" style=${{ gap: '8px' }}><button class="btn sm" onClick=${akhiri}>Akhiri</button><button class="btn sm ghost" onClick=${() => setAlasan(true)}>Batalkan</button></div>`
+      : html`<div class="stack mt"><button class="btn primary block" onClick=${kembali}><${Icon} n="home" /> Saya sudah kembali</button><button class="btn sm ghost" onClick=${() => batal()}>Batalkan (salah lapor)</button></div>`) : null}
+    ${alasan ? html`<${AlasanModal} title=${'Batalkan dinas luar — ' + x.nama} info="Semua apel DL dari laporan ini dikosongkan. Untuk anggota yang sudah kembali, pakai Akhiri." label="Alasan pembatalan" placeholder="mis. tidak ada surat perintah" tombol="Batalkan dinas luar" onClose=${() => setAlasan(false)} onKirim=${(t) => batal(t)} />` : null}
+  </li>`;
+}
+
 function FotoIzin({ id, label = 'Lihat foto' }) {
   const [open, setOpen] = useState(false);
   const [src, setSrc] = useState(null);
@@ -1026,6 +1107,9 @@ function Ringkasan({ semua, kompi, setKompi }) {
 
     ${s.izinMenunggu && s.izinMenunggu.length ? html`<div class="card"><div class="card-h"><span class="label">Pengajuan izin (${s.izinMenunggu.length})</span></div>
       <ul class="list">${s.izinMenunggu.map((i) => html`<${IzinItem} key=${i.id} i=${i} hariIni=${s.hariIni} pimpinan lihat=${lihat} onPutus=${putus} />`)}</ul></div>` : null}
+
+    ${s.dinasLuar && s.dinasLuar.length ? html`<div class="card"><div class="card-h"><span class="label">Dinas luar (${s.dinasLuar.length})</span><span class="small muted">tercatat DL sampai kembali</span></div>
+      <ul class="list">${s.dinasLuar.map((x) => html`<${DLItem} key=${x.id} x=${x} hariIni=${s.hariIni} staf lihat=${lihat} onDone=${d.reload} />`)}</ul></div>` : null}
 
     ${s.dinas && s.dinas.length ? html`<div class="card"><div class="card-h"><span class="label">Dinas dalam (${s.dinas.length})</span><span class="small muted">langsung tercatat DD</span></div>
       <ul class="list">${s.dinas.map((x) => html`<${DinasItem} key=${x.id} x=${x} hariIni=${s.hariIni} staf lihat=${lihat} onDone=${d.reload} />`)}</ul></div>` : null}
