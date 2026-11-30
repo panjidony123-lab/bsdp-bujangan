@@ -4,7 +4,7 @@ import qrcode from './qrcode.mjs';
 import { ICONS } from './icons.js';
 import { demoApi, DEMO_TITIK } from './demo.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const menuPantau = (peran) => (peran === 'DANKI' ? 'Kompi' : peran === 'PASI' ? 'Pantau' : 'Pimpinan');
 const CFG = window.BSDP_CONFIG || {};
 
@@ -467,8 +467,8 @@ function Riwayat() {
 // ---------------- Izin ----------------
 const ZONA_SINGKAT = { 'Asia/Jakarta': 'WIB', 'Asia/Pontianak': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' };
 // Jenis izin yang biasanya tidak keluar asrama (centang "keluar asrama" mati bawaan) dan kode Absensinya.
-const tanpaKeluar = (k) => /dalam perjalanan|terjebak hujan/i.test(k || '');
-const kodeIzin = (k) => (/\bcuti\b/i.test(k || '') ? 'C' : 'I');
+const tanpaKeluar = (k) => /dalam perjalanan|terjebak hujan|^\s*sakit\b/i.test(k || '');
+const kodeIzin = (k) => (/\bcuti\b/i.test(k || '') ? 'C' : /^\s*sakit\b/i.test(k || '') ? 'S' : 'I');
 const APEL3 = ['Pagi', 'Siang', 'Malam'];
 const STATUS_IZIN = { MENUNGGU: ['warn', 'Menunggu'], DISETUJUI: ['good', 'Disetujui'], DITOLAK: ['crit', 'Ditolak'], DIBATALKAN: ['', 'Dibatalkan'] };
 const izinBadge = (st) => { const [c, l] = STATUS_IZIN[st] || ['', st || '–']; return html`<span class=${'badge ' + c}>${l}</span>`; };
@@ -795,7 +795,7 @@ function DinasLuarForm({ me, onClose, onDone }) {
     <form class="stack" onSubmit=${kirim}>
       ${err ? html`<${Alert} t="crit">${err}<//>` : null}
       <${Alert}>Untuk dinas atau tugas di luar kota yang <b>belum pasti selesainya</b>. Setiap apel otomatis tercatat <b>DL</b> sampai Anda menekan <b>Saya sudah kembali</b>.<//>
-      <label class="field"><span>Tempat & tugas</span><textarea class="input" rows="3" maxlength="200" value=${f.keterangan} onInput=${(e) => setF({ ...f, keterangan: e.target.value })} placeholder="mis. Jayapura, ambil materiil di gudang Kodam (Sprin No. …)"></textarea></label>
+      <label class="field"><span>Tempat & tugas</span><textarea class="input" rows="3" maxlength="200" value=${f.keterangan} onInput=${(e) => setF({ ...f, keterangan: e.target.value })} placeholder="mis. Jayapura, ambil materiil di gudang Kodam (perintah lisan Danki)"></textarea></label>
       <label class="field"><span>Mulai apel (apel pertama yang ditinggalkan)</span><select class="input" value=${f.mulai} onChange=${(e) => setF({ ...f, mulai: e.target.value })}>${slots.filter((x) => x.ada).map((x) => html`<option key=${x.v} value=${x.v}>${x.label}</option>`)}</select></label>
       <div class="hint">Lupa lapor saat berangkat? Pilih tanggal berangkat (paling jauh 7 hari ke belakang).</div>
       <button class="btn primary block" type="submit" disabled=${busy}>${busy ? html`<${Spinner} /> Menyimpan…` : html`<${Icon} n="pin" /> Laporkan dinas luar`}</button>

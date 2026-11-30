@@ -43,7 +43,7 @@ const st = {
   appUrl: '', titikNama: 'Lapangan Apel Batalyon', lat: DEMO_TITIK.lat, lon: DEMO_TITIK.lon,
   radius: 100, radiusAsrama: 300, akurasiMaks: 100, jadwal: { Pagi: 420, Siang: 780, Malam: 1140 },
   buka: 30, tutup: 90, toleransi: 10, batasDefault: 1290,
-  kategoriIzin: ['Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Cuti', 'Izin luar biasa'],
+  kategoriIzin: ['Sakit', 'Izin berobat', 'Izin antar anak sekolah', 'Izin antar istri', 'Izin ke pelabuhan', 'Izin ke bandara', 'Izin acara keluarga', 'Izin ambil paket', 'Izin beli makan', 'Izin dalam perjalanan', 'Izin terjebak hujan', 'Izin kedukaan', 'Izin belanja', 'Cuti', 'Izin luar biasa'],
   jenisDinas: ['Persiapan naik dinas dalam', 'Dinas dalam', 'Piket', 'Dinas dalam jaga gudang munisi', 'Istirahat dinas dalam'],
   libur: { '2026-12-25': 'Natal', '2027-01-01': 'Tahun Baru Masehi' },
   apelLibur: ['Malam'],
@@ -83,7 +83,7 @@ function izinBaru(m, kategori, keterangan, mulai, sampai, status, extra = {}) {
 }
 function terapkan(r) {
   let n = 0;
-  const kode = /\bcuti\b/i.test(r.kategori || '') ? 'C' : 'I';
+  const kode = /\bcuti\b/i.test(r.kategori || '') ? 'C' : /^\s*sakit\b/i.test(r.kategori || '') ? 'S' : 'I';
   slotsBetween(parseSlot(r.mulai), parseSlot(r.sampai)).forEach((sl) => {
     if (sl.ymd.slice(0, 7) !== now().ym) return;
     const g = grid[r.nrp]; if (!g) return;
